@@ -1,11 +1,11 @@
-/* v3.45 seasonal-animation regression; synthetic local data, no external weather requests. */
+/* v3.46 seasonal-animation regression; synthetic local data, no external weather requests. */
 const Q=require('./stock-qa');
 const {assert,fs,path,html,KEY,devices,wait,boot}=Q;
 const {createHash}=require('node:crypto');
-const {withoutSeasonalAnimations,hooks,modules}=require('./seasonal-animation-compat');
-const BASE_SHA='29ef661ae950d7d8b086ede22e8f3ca2eec469a8d95400cdee9f56375b72e1f2';
-const BASE=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.44.html'),'utf8');
-const RELEASE=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.45.html'),'utf8');
+const {withoutSeasonalAnimations,hooks,modules}=require('./seasonal-animation-v3.46-compat');
+const BASE_SHA='77a7596e35a94cad7d1465b47852fc2f30c42cc4407e3da16a7cb20cbdcd8fa4';
+const BASE=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.45.html'),'utf8');
+const RELEASE=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.46.html'),'utf8');
 const CACHE='hisaabPro.animations.v1',HISTORY='hisaabPro.animationHistory.v1';
 let passed=0,failed=0;
 function testCanvas(){
@@ -22,22 +22,27 @@ function start(options={}){
     if(options.failure)return Promise.reject(new Error(options.failure));
     return Promise.resolve({ok:true,status:200,json:async()=>({current:{weather_code:61,temperature_2m:21.5,is_day:1}})});
   });
+  const timers=[];
   const d=boot(undefined,{before(w){
     Object.defineProperty(w,'matchMedia',{configurable:true,value:()=>media});
     w.fetch=data;
     w.HTMLCanvasElement.prototype.getContext=function(){return options.noCanvas?null:testCanvas();};
+    if(options.trackTimers){
+      const original=w.setTimeout.bind(w);
+      w.setTimeout=(fn,delay,...args)=>{const record={fn,delay:Number(delay),id:null};record.id=original(()=>fn(...args),delay);timers.push(record);return record.id;};
+    }
     options.before?.(w);
   }});
-  d.media=media;d.weatherCalls=calls;d.closeAnimation=()=>{try{d.H.seasonalAnimations.pause();}catch(e){}d.close();};
+  d.media=media;d.weatherCalls=calls;d.animationTimers=timers;d.closeAnimation=()=>{try{d.H.seasonalAnimations.pause();}catch(e){}d.close();};
   return d;
 }
 const date=(w,iso)=>{const [y,m,d]=iso.split('-').map(Number);return new w.Date(y,m-1,d,12,0,0);};
 async function run(label,fn){const at=devices.length;try{await fn();passed++;console.log('  ✅ '+label);}catch(error){failed++;console.error('  ❌ '+label+'\n'+error.stack);}finally{devices.splice(at).forEach(d=>{try{d.closeAnimation?d.closeAnimation():d.close();}catch(e){}});}}
 
 (async()=>{
-  console.log('\n▸ Seasonal & festival animation layer v3.45 — opt-in, device-local, one overlay');
-  await run('five counted integration hooks + two hashed modules reverse to every immutable v3.44 byte; archive unchanged',()=>{
-    assert.equal(hooks.length,5);assert.equal(modules.length,2);
+  console.log('\n▸ Seasonal & festival animation layer v3.46 — opt-in, device-local, one overlay');
+  await run('two counted version hooks + two hashed modules reverse every immutable v3.45 byte; archive unchanged',()=>{
+    assert.equal(hooks.length,2);assert.equal(modules.length,2);
     assert.equal(createHash('sha256').update(BASE).digest('hex'),BASE_SHA);
     assert.equal(withoutSeasonalAnimations(html),BASE);
     assert.equal(html,RELEASE);
@@ -47,23 +52,31 @@ async function run(label,fn){const at=devices.length;try{await fn();passed++;con
   await run('boot adds no animation canvas/key/API request and controls appear only in existing Settings',()=>{
     const d=start(),api=d.H.seasonalAnimations,before=JSON.stringify(d.S.data),disk=d.w.localStorage.getItem(KEY);
     assert.ok(api);assert.equal(api.getConfig().enabled,false);assert.equal(api.getConfig().mode,'automatic');
-    assert.equal(api.getConfig().duration,6);assert.equal(api.getConfig().interval,60);assert.equal(api.getConfig().weather,false);
+    assert.equal(api.getConfig().duration,6);assert.equal(api.getConfig().interval,10);assert.equal(api.getConfig().weather,false);
+    assert.equal(api.effects.length,37);assert.equal(new Set(api.effects.map(effect=>effect.id)).size,37);
     assert.equal(d.weatherCalls.length,0);assert.equal(d.w.localStorage.getItem(CACHE),null);assert.equal(d.w.localStorage.getItem(HISTORY),null);
     assert.equal(d.$('.hae-canvas'),null);
     d.H.go('settings');
     assert.ok(d.$('.hae-settings'));for(const id of ['#haeEnabled','#haeFestivals','#haeSeasons','#haeMode','#haeDuration','#haeInterval','#haePreview'])assert.ok(d.$(id),id);
     for(const id of ['#haeWeather','#haeCity','#haeLatitude','#haeLongitude'])assert.equal(d.$(id),null,id+' is not exposed');
-    assert.equal(d.$('#haeEnabled').checked,false);assert.match(d.$('.hae-settings').textContent,/commercial use/i);
+    assert.equal(d.$('#haeEnabled').checked,false);assert.equal(d.$('#haeInterval').value,'10');assert.match(d.$('.hae-settings').textContent,/commercial use/i);
     assert.doesNotMatch(d.$('.hae-settings').innerHTML,/open-meteo\.com|api\.open-meteo/i);
     assert.equal(JSON.stringify(d.S.data),before);assert.equal(d.w.localStorage.getItem(KEY),disk);
+  });
+  await run('legacy v3.45 minutes setting migrates to a 10-second interval without changing opt-in or business data',()=>{
+    const d=start({trackTimers:true,before(w){w.localStorage.setItem(CACHE,JSON.stringify({enabled:true,mode:'automatic',festivals:false,seasons:true,weather:false,interval:60,duration:6,preview:'diya'}));}}),api=d.H.seasonalAnimations;
+    assert.equal(api.getConfig().enabled,true);assert.equal(api.getConfig().interval,10);
+    assert.equal(JSON.parse(d.w.localStorage.getItem(CACHE)).schemaVersion,2);
+    assert.ok(d.animationTimers.some(item=>item.delay===10000));assert.equal(d.$('.hae-canvas'),null);
   });
   await run('Settings save is device-local; manual preview works and replaces the single primary canvas effect',()=>{
     const d=start(),api=d.H.seasonalAnimations;d.H.go('settings');
     const before=JSON.stringify(d.S.data),disk=d.w.localStorage.getItem(KEY),dirty=d.C.dirty;
     d.$('#haeEnabled').checked=true;d.$('#haeMode').value='manual';d.$('#haeFestivals').checked=true;d.$('#haeSeasons').checked=true;
-    d.$('#haeInterval').value='90';d.$('#haeDuration').value='8';
+    d.$('#haeInterval').value='30';d.$('#haeDuration').value='8';
     d.$('[data-hae="save"]').click();
-    assert.deepEqual(JSON.parse(JSON.stringify(api.getConfig())),{enabled:true,mode:'manual',festivals:true,weather:false,seasons:true,interval:90,duration:8,preview:'diya'});
+    assert.deepEqual(JSON.parse(JSON.stringify(api.getConfig())),{enabled:true,mode:'manual',festivals:true,weather:false,seasons:true,interval:30,duration:8,preview:'diya'});
+    assert.equal(JSON.parse(d.w.localStorage.getItem(CACHE)).schemaVersion,2);
     assert.ok(d.w.localStorage.getItem(CACHE));assert.equal(d.w.localStorage.getItem(HISTORY),null);assert.equal(d.weatherCalls.length,0);
     assert.equal(JSON.stringify(d.S.data),before);assert.equal(d.w.localStorage.getItem(KEY),disk);assert.equal(d.C.dirty,dirty);
     assert.equal(Object.hasOwn(d.S.data.settings,'animations'),false);assert.equal(JSON.stringify(d.S.data).includes('hisaabPro.animations'),false);
@@ -75,13 +88,25 @@ async function run(label,fn){const at=devices.length;try{await fn();passed++;con
     api.stop();assert.equal(api.state().active,false);assert.equal(d.$('.hae-canvas').hidden,true);
     assert.equal(JSON.stringify(d.S.data),before);assert.equal(d.w.localStorage.getItem(KEY),disk);
   });
-  await run('Manual mode never auto-selects; automatic mode waits for its interval and reduced motion blocks preview/auto',async()=>{
-    const d=start(),api=d.H.seasonalAnimations;
+  await run('all 37 animation choices can preview on one transparent canvas with recent-effect history',()=>{
+    const d=start(),api=d.H.seasonalAnimations,ids=api.effects.map(effect=>effect.id);
+    assert.equal(ids.length,37);assert.equal(new Set(ids).size,ids.length);
+    for(const id of ids){assert.equal(api.preview(id),true,id+' preview');assert.equal(api.state().effect,id,id+' active');}
+    assert.equal(d.$$('.hae-canvas').length,1);assert.equal(JSON.parse(d.w.localStorage.getItem(HISTORY)).length,3);
+    assert.deepEqual(api.state().recent,ids.slice(-3).reverse());api.pause();
+  });
+  await run('Manual mode never auto-selects; automatic mode rotates on the configured 10-second timer; reduced motion blocks preview/auto',async()=>{
+    const d=start({trackTimers:true}),api=d.H.seasonalAnimations;
     api.applyConfig({enabled:true,mode:'manual',festivals:false,weather:false,seasons:true,interval:30,duration:4});
     assert.equal(api.autoNow(),false);assert.equal(api.state().active,false);assert.equal(api.preview('snow'),true);assert.equal(api.state().effect,'snow');
-    api.applyConfig({enabled:true,mode:'automatic',festivals:false,weather:false,seasons:true,interval:30,duration:4});
+    api.applyConfig({enabled:true,mode:'automatic',festivals:false,weather:false,seasons:true,interval:10,duration:4});
     assert.equal(api.state().active,false);await wait(25);assert.equal(api.state().active,false);
-    assert.equal(api.autoNow(),true);assert.equal(api.state().effect,'petals');api.stop();
+    const scheduled=d.animationTimers.filter(item=>item.delay===10000);assert.ok(scheduled.length,'10-second automatic timer scheduled');
+    const first=scheduled.at(-1);d.w.clearTimeout(first.id);first.fn();
+    assert.equal(api.state().active,true);assert.ok(api.effects.some(item=>item.id===api.state().effect));const firstEffect=api.state().effect;
+    const next=d.animationTimers.slice(d.animationTimers.indexOf(first)+1).find(item=>item.delay===10000);assert.ok(next,'next rotation also scheduled after 10 seconds');
+    d.w.clearTimeout(next.id);next.fn();assert.equal(api.state().active,true);assert.notEqual(api.state().effect,firstEffect,'recent effect is avoided on automatic rotation');api.pause();
+    assert.equal(api.autoNow(),true);assert.ok(api.effects.some(item=>item.id===api.state().effect));api.stop();
     const reduced=start({reduced:true}),motion=reduced.H.seasonalAnimations;
     motion.applyConfig({enabled:true,mode:'automatic',festivals:true,weather:true,seasons:true,interval:30,duration:4,latitude:'28.61',longitude:'77.21'});
     assert.equal(motion.state().reducedMotion,true);assert.equal(motion.state().active,false);assert.equal(motion.preview('diya'),false);assert.equal(motion.autoNow(),false);

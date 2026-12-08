@@ -1,6 +1,6 @@
 {
   "name": "hisaab-pro-tests",
-  "version": "3.45.0",
+  "version": "3.46.0",
   "private": true,
   "description": "Hisaab — opt-in seasonal/festival animations, Smart Paste / Bulk Item Add, audited Stock / Sales / premium PDFs / Canteen / salary / Attendance / cloud safety tests",
   "scripts": {

@@ -49,6 +49,7 @@ function section(source,start,end){
  return {from,to:finish,text:source.slice(from,finish)};
 }
 function withoutSeasonalAnimations(source){
+ if(source.includes('/* v3.46 SEASONAL ANIMATION ENGINE BEGIN'))source=require('./seasonal-animation-v3.46-compat').withoutSeasonalAnimations(source);
  if(!source.includes('/* v3.45 SEASONAL ANIMATION ENGINE BEGIN'))return source;
  const baseline=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.44.html'),'utf8');
  assert.equal(digest(baseline),BASE_SHA,'immutable v3.44 archive');
