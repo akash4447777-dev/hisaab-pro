@@ -66,6 +66,7 @@ function section(source,start,end){
  assert.equal(source[to-1],'\n');return {from,to,text:source.slice(from,to)};
 }
 function withoutStockBulk(source){
+ source=require('./seasonal-animation-compat').withoutSeasonalAnimations(source);
  if(!source.includes('/* v3.44 SMART BULK PASTE BEGIN'))return source;
  const baseline=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.43.html'),'utf8');assert.equal(digest(baseline),BASE_SHA,'immutable v3.43 archive');
  for(const[start,end,sha,oldStart,oldEnd,oldSha]of modules){

@@ -1,10 +1,11 @@
 {
   "name": "hisaab-pro-tests",
-  "version": "3.44.0",
+  "version": "3.45.0",
   "private": true,
-  "description": "Hisaab — intelligent Smart Paste / Bulk Item Add, audited stock / multi-product Sales / premium PDFs / Canteen / salary / Attendance / cloud safety tests",
+  "description": "Hisaab — opt-in seasonal/festival animations, Smart Paste / Bulk Item Add, audited Stock / Sales / premium PDFs / Canteen / salary / Attendance / cloud safety tests",
   "scripts": {
-    "test": "node canteen.test.js && node loader.test.js && node pdf.test.js && node cloud.test.js && node attendance.test.js && node employees.test.js && node canteen-lines.test.js && node company-logo.test.js && node canteen-pdf.test.js && node canteen-filters.test.js && node stock.test.js && node stock-cloud.test.js && node stock-import.test.js && node stock-link.test.js && node stock-message.test.js && node stock-easy.test.js && node stock-combo.test.js && node stock-match.test.js && node stock-units.test.js && node stock-receipt.test.js && node stock-pdf.test.js && node stock-smart.test.js && node stock-sale.test.js && node stock-suggestions.test.js && node stock-bulk.test.js",
+    "test": "node seasonal-animation.test.js && node canteen.test.js && node loader.test.js && node pdf.test.js && node cloud.test.js && node attendance.test.js && node employees.test.js && node canteen-lines.test.js && node company-logo.test.js && node canteen-pdf.test.js && node canteen-filters.test.js && node stock.test.js && node stock-cloud.test.js && node stock-import.test.js && node stock-link.test.js && node stock-message.test.js && node stock-easy.test.js && node stock-combo.test.js && node stock-match.test.js && node stock-units.test.js && node stock-receipt.test.js && node stock-pdf.test.js && node stock-smart.test.js && node stock-sale.test.js && node stock-suggestions.test.js && node stock-bulk.test.js",
+    "test:seasonal-animation": "node seasonal-animation.test.js",
     "test:stock": "node stock.test.js && node stock-cloud.test.js",
     "test:stock:browser": "node stock.browser.js",
     "test:canteen": "node canteen.test.js",
