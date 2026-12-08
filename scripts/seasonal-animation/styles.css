@@ -1,0 +1,15 @@
+/* v3.45 SEASONAL ANIMATION STYLE BEGIN */
+.hae-canvas{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;z-index:34;pointer-events:none;display:block;contain:strict}
+.hae-canvas[hidden]{display:none!important}
+.hae-settings .hae-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;margin-bottom:14px}
+.hae-settings .hae-checks label{display:flex;align-items:center;gap:8px;min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);font-size:12px;font-weight:650;color:var(--ink);cursor:pointer}
+.hae-settings .hae-checks input{accent-color:var(--primary);flex:0 0 auto}
+.hae-settings .hae-fields{gap:12px;margin:0 0 12px}
+.hae-settings .hae-status,.hae-settings .hae-note{font-size:11px;line-height:1.7;color:var(--muted);margin:9px 0 0;overflow-wrap:anywhere}
+.hae-settings .hae-status{font-weight:700;color:var(--primary-ink)}
+.hae-settings .hae-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.hae-settings .hae-actions .btn{min-height:38px}
+@media(max-width:560px){.hae-settings .hae-checks{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.hae-settings .hae-checks label{padding:8px;font-size:11px}.hae-settings .hae-actions .btn{flex:1 1 100%}}
+@media(prefers-reduced-motion:reduce){.hae-canvas{display:none!important}}
+@media print{.hae-canvas,.hae-settings{display:none!important}}
+/* v3.45 SEASONAL ANIMATION STYLE END */

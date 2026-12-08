@@ -1,4 +1,4 @@
-# Hisaab Pro v3.44 — Stock Management
+# Hisaab Pro v3.45 — Stock Management
 
 Stock Management existing Hisaab panel ka **alag tab** hai: products/photo, Stock In,
 purpose-wise Stock Out, customer-wise Sales, live availability, date-wise history,
