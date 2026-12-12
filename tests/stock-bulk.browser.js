@@ -1,9 +1,9 @@
-/* Native v3.46 Bulk Item Add: trusted real Ctrl+V, existing / same-batch fuzzy
+/* Native v3.47 Bulk Item Add: trusted real Ctrl+V, existing / same-batch fuzzy
    names, actual storage/audits, correction/downloads, mobile/dark/offline/refusal.
    Disposable synthetic browser contexts ONLY. No customer backend or seeding. */
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{chromium}=require('playwright');
 const {legacy,clone}=require('./fixtures/stock'),F=require('./fixtures/stock-bulk');
-const URL=process.env.HISAAB_URL||'http://127.0.0.1:8000/Hisaab-Pro-v3.46.html',OUT=path.resolve(process.env.HISAAB_ARTIFACTS||'.cache/stock-bulk-native');fs.mkdirSync(OUT,{recursive:true});
+const URL=process.env.HISAAB_URL||'http://127.0.0.1:8000/Hisaab-Pro-v3.47.html',OUT=path.resolve(process.env.HISAAB_ARTIFACTS||'.cache/stock-bulk-native');fs.mkdirSync(OUT,{recursive:true});
 const logo='data:image/jpeg;base64,'+fs.readFileSync(path.join(__dirname,'fixtures/company-logo.jpg')).toString('base64');
 const errors=[],requests=[];let checks=0;
 const check=(ok,label)=>{assert.ok(ok,label);checks++;console.log('  ✅ '+label);};
@@ -21,7 +21,7 @@ const close=p=>p.locator('#sapDialog .modal-h [data-act=closeModal]').click();
 async function download(p,action,name){const pending=p.waitForEvent('download');await action();const file=await pending;await file.saveAs(path.join(OUT,name));return fs.readFileSync(path.join(OUT,name));}
 async function shot(p,name){await p.screenshot({path:path.join(OUT,name),fullPage:p.viewportSize().width>600});}
 (async()=>{
- console.log('\n▸ Native Smart / Bulk Item Add v3.46 — real paste, audited add, duplicate protection');
+ console.log('\n▸ Native Smart / Bulk Item Add v3.47 — real paste, audited add, duplicate protection');
  const browser=await chromium.launch({headless:true,executablePath:process.env.HISAAB_CHROME_EXECUTABLE||undefined,args:process.env.HISAAB_CHROME_ARGS?JSON.parse(process.env.HISAAB_CHROME_ARGS):['--no-sandbox']});
  try{
   const c=await browser.newContext({viewport:{width:1365,height:1050},locale:'en-IN',timezoneId:'Asia/Kolkata',acceptDownloads:true,permissions:['clipboard-read','clipboard-write']});await c.addInitScript(clock);
@@ -29,7 +29,7 @@ async function shot(p,name){await p.screenshot({path:path.join(OUT,name),fullPag
   const p=await c.newPage();p.on('pageerror',e=>errors.push(e.stack));
   await p.goto(new globalThis.URL('Hisaab-Pro-v3.43.html',URL).href);await p.waitForFunction(()=>!!window.Hisaab);await reset(p);const upgrade=await snapshot(p);
   await p.goto(URL);await p.waitForFunction(()=>!!window.Hisaab);await p.evaluate(()=>Hisaab.go('stock'));
-  check(await p.locator('[data-ver]').first().textContent()==='3.46','actual immutable release reports v3.46');check(await snapshot(p)===upgrade,'real v3.43 upgrade preserves ALL raw saved bytes, stock, unit labels, logo and finance');
+  check(await p.locator('[data-ver]').first().textContent()==='3.47','actual immutable release reports v3.47');check(await snapshot(p)===upgrade,'real v3.43 upgrade preserves ALL raw saved bytes, stock, unit labels, logo and finance');
   check(await p.locator('[data-sbp=open]').isVisible()&&await p.locator('[data-sap=open]').isVisible()&&await p.locator('[data-stm=open]').isVisible(),'Bulk Item Add / Smart Paste / screenshot review are distinct visible entry points');
   await p.click('[data-sbp=open]');const before=await snapshot(p),nonStock=await finance(p);
   check((await p.locator('#sapTitle').textContent()).includes('Bulk Item Add via Paste'),'dedicated actual incoming-only Bulk dialog opens');check(await p.locator('#sbp_date').inputValue()===''&&await p.locator('#sbp_unit').inputValue()==='','date and unit start BLANK, not guessed from today or a saved product');

@@ -1,16 +1,16 @@
-/* v3.46 seasonal-animation regression; synthetic local data, no external weather requests. */
+/* v3.47 seasonal-animation regression; synthetic local data, no external weather requests. */
 const Q=require('./stock-qa');
 const {assert,fs,path,html,KEY,devices,wait,boot}=Q;
 const {createHash}=require('node:crypto');
-const {withoutSeasonalAnimations,hooks,modules}=require('./seasonal-animation-v3.46-compat');
-const BASE_SHA='77a7596e35a94cad7d1465b47852fc2f30c42cc4407e3da16a7cb20cbdcd8fa4';
-const BASE=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.45.html'),'utf8');
-const RELEASE=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.46.html'),'utf8');
+const {withoutSeasonalAnimations,hooks,modules}=require('./seasonal-animation-v3.47-compat');
+const BASE_SHA='1a873d6c84087edc2af038efcd60ddf2828e391d0e7bbe848ad3b14343cc10ba';
+const BASE=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.46.html'),'utf8');
+const RELEASE=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.47.html'),'utf8');
 const CACHE='hisaabPro.animations.v1',HISTORY='hisaabPro.animationHistory.v1';
 let passed=0,failed=0;
 function testCanvas(){
   const gradient={addColorStop(){}};
-  return new Proxy({globalAlpha:1,createRadialGradient(){return gradient;}},{
+  return new Proxy({globalAlpha:1,createRadialGradient(){return gradient;},createLinearGradient(){return gradient;}},{
     get(target,key){return key in target?target[key]:(()=>{});},
     set(target,key,value){target[key]=value;return true;}
   });
@@ -40,8 +40,8 @@ const date=(w,iso)=>{const [y,m,d]=iso.split('-').map(Number);return new w.Date(
 async function run(label,fn){const at=devices.length;try{await fn();passed++;console.log('  ✅ '+label);}catch(error){failed++;console.error('  ❌ '+label+'\n'+error.stack);}finally{devices.splice(at).forEach(d=>{try{d.closeAnimation?d.closeAnimation():d.close();}catch(e){}});}}
 
 (async()=>{
-  console.log('\n▸ Seasonal & festival animation layer v3.46 — opt-in, device-local, one overlay');
-  await run('two counted version hooks + two hashed modules reverse every immutable v3.45 byte; archive unchanged',()=>{
+  console.log('\n▸ Seasonal & festival animation layer v3.47 — opt-in, device-local, one overlay');
+  await run('two counted version hooks + two hashed modules reverse every immutable v3.46 byte; archive unchanged',()=>{
     assert.equal(hooks.length,2);assert.equal(modules.length,2);
     assert.equal(createHash('sha256').update(BASE).digest('hex'),BASE_SHA);
     assert.equal(withoutSeasonalAnimations(html),BASE);
@@ -53,13 +53,13 @@ async function run(label,fn){const at=devices.length;try{await fn();passed++;con
     const d=start(),api=d.H.seasonalAnimations,before=JSON.stringify(d.S.data),disk=d.w.localStorage.getItem(KEY);
     assert.ok(api);assert.equal(api.getConfig().enabled,false);assert.equal(api.getConfig().mode,'automatic');
     assert.equal(api.getConfig().duration,6);assert.equal(api.getConfig().interval,10);assert.equal(api.getConfig().weather,false);
-    assert.equal(api.effects.length,37);assert.equal(new Set(api.effects.map(effect=>effect.id)).size,37);
+    assert.equal(api.effects.length,38);assert.equal(new Set(api.effects.map(effect=>effect.id)).size,38);
     assert.equal(d.weatherCalls.length,0);assert.equal(d.w.localStorage.getItem(CACHE),null);assert.equal(d.w.localStorage.getItem(HISTORY),null);
-    assert.equal(d.$('.hae-canvas'),null);
+    assert.equal(d.$('.hae-canvas'),null);assert.equal(d.$('.hae-hide-snow'),null);
     d.H.go('settings');
     assert.ok(d.$('.hae-settings'));for(const id of ['#haeEnabled','#haeFestivals','#haeSeasons','#haeMode','#haeDuration','#haeInterval','#haePreview'])assert.ok(d.$(id),id);
     for(const id of ['#haeWeather','#haeCity','#haeLatitude','#haeLongitude'])assert.equal(d.$(id),null,id+' is not exposed');
-    assert.equal(d.$('#haeEnabled').checked,false);assert.equal(d.$('#haeInterval').value,'10');assert.match(d.$('.hae-settings').textContent,/commercial use/i);
+    assert.equal(d.$('#haeEnabled').checked,false);assert.equal(d.$('#haeInterval').value,'10');assert.equal(d.$('#haePreview').options.length,38);assert.match(d.$('.hae-settings').textContent,/commercial use/i);
     assert.doesNotMatch(d.$('.hae-settings').innerHTML,/open-meteo\.com|api\.open-meteo/i);
     assert.equal(JSON.stringify(d.S.data),before);assert.equal(d.w.localStorage.getItem(KEY),disk);
   });
@@ -69,7 +69,7 @@ async function run(label,fn){const at=devices.length;try{await fn();passed++;con
     assert.equal(JSON.parse(d.w.localStorage.getItem(CACHE)).schemaVersion,2);
     assert.ok(d.animationTimers.some(item=>item.delay===10000));assert.equal(d.$('.hae-canvas'),null);
   });
-  await run('Settings save is device-local; manual preview works and replaces the single primary canvas effect',()=>{
+  await run('Settings stay device-local; previews replace one canvas and the snowdrift overlay has a Hide snow control',()=>{
     const d=start(),api=d.H.seasonalAnimations;d.H.go('settings');
     const before=JSON.stringify(d.S.data),disk=d.w.localStorage.getItem(KEY),dirty=d.C.dirty;
     d.$('#haeEnabled').checked=true;d.$('#haeMode').value='manual';d.$('#haeFestivals').checked=true;d.$('#haeSeasons').checked=true;
@@ -84,13 +84,19 @@ async function run(label,fn){const at=devices.length;try{await fn();passed++;con
     assert.equal(api.state().active,true);assert.equal(api.state().effect,'holi');assert.equal(d.$$('.hae-canvas').length,1);
     d.$('#haePreview').value='crescent';d.$('[data-hae="preview"]').click();
     assert.equal(api.state().active,true);assert.equal(api.state().effect,'crescent');assert.equal(d.$$('.hae-canvas').length,1);
-    assert.deepEqual(JSON.parse(d.w.localStorage.getItem(HISTORY)),['crescent','holi']);
+    assert.ok(d.$('.hae-hide-snow').hidden,'Hide snow stays out of non-snow effects');
+    d.$('#haePreview').value='snowdrift';d.$('[data-hae="preview"]').click();
+    assert.equal(api.state().active,true);assert.equal(api.state().effect,'snowdrift');
+    assert.equal(d.$('.hae-hide-snow').hidden,false);assert.equal(d.$('.hae-hide-snow').textContent,'Hide snow ×');
+    assert.deepEqual(JSON.parse(d.w.localStorage.getItem(HISTORY)),['snowdrift','crescent','holi']);
+    d.$('.hae-hide-snow').click();
+    assert.equal(api.state().active,false);assert.equal(d.$('.hae-canvas').hidden,true);assert.equal(d.$('.hae-hide-snow').hidden,true);
     api.stop();assert.equal(api.state().active,false);assert.equal(d.$('.hae-canvas').hidden,true);
     assert.equal(JSON.stringify(d.S.data),before);assert.equal(d.w.localStorage.getItem(KEY),disk);
   });
-  await run('all 37 animation choices can preview on one transparent canvas with recent-effect history',()=>{
+  await run('all 38 animation choices can preview on one transparent canvas with recent-effect history',()=>{
     const d=start(),api=d.H.seasonalAnimations,ids=api.effects.map(effect=>effect.id);
-    assert.equal(ids.length,37);assert.equal(new Set(ids).size,ids.length);
+    assert.equal(ids.length,38);assert.equal(new Set(ids).size,ids.length);
     for(const id of ids){assert.equal(api.preview(id),true,id+' preview');assert.equal(api.state().effect,id,id+' active');}
     assert.equal(d.$$('.hae-canvas').length,1);assert.equal(JSON.parse(d.w.localStorage.getItem(HISTORY)).length,3);
     assert.deepEqual(api.state().recent,ids.slice(-3).reverse());api.pause();
@@ -142,6 +148,7 @@ async function run(label,fn){const at=devices.length;try{await fn();passed++;con
     assert.equal(api.choose(date(d.w,'2026-11-08'),{kind:'rain'},[],()=>0).effect,'petals');
     api.applyConfig({enabled:true,mode:'automatic',festivals:false,weather:false,seasons:true,interval:60,duration:6});
     assert.equal(api.choose(date(d.w,'2026-01-02'),null,[],()=>0).effect,'snow');
+    assert.equal(api.choose(date(d.w,'2026-01-02'),null,['snow'],()=>0).effect,'snowdrift','winter auto-rotation offers screenshot-inspired snowdrift');
     assert.equal(api.choose(date(d.w,'2026-08-01'),null,[],()=>0).effect,'rain');
     assert.equal(api.eventsFor(date(d.w,'2028-11-01')).length,0,'unpublished movable-calendar years are not guessed');
   });
