@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM, VirtualConsole } = require("jsdom");
+const { IDBFactory, IDBKeyRange } = require("fake-indexeddb");
+const { withoutCloudRecovery, hooks: cloudRecoveryHooks } = require("./cloud-recovery-v3.49-compat");
 const FILE = process.env.HISAAB_HTML || path.join(__dirname, "..", "hisaab_v3.html");
 const html = fs.readFileSync(FILE, "utf8");
 const KEY = "hisaabPro.v1", CFG = "hisaabPro.cloud.v1", OWNER = "hisaabPro.owner.v1";
@@ -80,13 +82,15 @@ const devices = [], runtimeErrors = [];
 async function device(db, options = {}) {
   const errors = [], vc = new VirtualConsole();
   vc.on("jsdomError", (e) => { if (!/Not implemented: navigation/.test(e.message)) { errors.push(e.message); runtimeErrors.push(e.message); } });
-  const client = db.client(options.session || null);
+  const client = db.client(options.session || null), blobs = new Map(), downloads = [];
   if (options.client) options.client(client);
   const dom = new JSDOM(html, {
     runScripts: "dangerously", pretendToBeVisual: true, url: "https://example.test/hisaab/", virtualConsole: vc,
     beforeParse(w) {
       w.scrollTo = () => {}; w.print = () => {};
-      w.URL.createObjectURL = () => "blob:test"; w.URL.revokeObjectURL = () => {};
+      w.URL.createObjectURL = (blob) => { const url = "blob:test-" + blobs.size; blobs.set(url, blob); return url; }; w.URL.revokeObjectURL = () => {};
+      w.HTMLAnchorElement.prototype.click = function () { if (this.download) downloads.push({ name: this.download, blob: blobs.get(this.href) }); };
+      if (options.indexedDB) { w.indexedDB = new IDBFactory(); w.IDBKeyRange = IDBKeyRange; }
       w.localStorage.setItem(CFG, JSON.stringify({ url: options.project || URL, key: "test-only-public-anon-key-not-a-real-secret" }));
       if (options.storage) Object.entries(options.storage).forEach(([k, v]) => w.localStorage.setItem(k, v));
       if (options.payload) w.localStorage.setItem(KEY, JSON.stringify(options.payload));
@@ -96,7 +100,7 @@ async function device(db, options = {}) {
   });
   const H = dom.window.Hisaab;
   assert.ok(H, "app must boot");
-  const d = { dom, w: dom.window, H, C: H.Cloud, S: H.Store, client, errors,
+  const d = { dom, w: dom.window, H, C: H.Cloud, S: H.Store, client, errors, blobs, downloads,
     dump() { return Object.fromEntries(Object.keys(this.w.localStorage).map((k) => [k, this.w.localStorage.getItem(k)])); },
     ids() { return Array.from(this.S.data.canteen.entries, (e) => e.id).sort(); },
     async login(user = A) { return this.C.signIn(user.email, "test-only-password"); },
@@ -122,6 +126,12 @@ function noOverwrite(db) { assert.equal(db.upserts, 0, "unsafe upsert must NEVER
 function closedDialog(d) { d.w.document.getElementById("modalRoot").innerHTML = ""; }
 
 (async () => {
+  console.log("\n▸ v3.49 — cloud safety-copy fallback and exact release compatibility");
+  await test("seventeen exact cloud-recovery hooks reverse every immutable v3.48 byte; archive matches canonical", () => {
+    const previous = fs.readFileSync(path.join(__dirname, "..", "Hisaab-Pro-v3.48.html"), "utf8");
+    const release = fs.readFileSync(path.join(__dirname, "..", "Hisaab-Pro-v3.49.html"), "utf8");
+    assert.equal(cloudRecoveryHooks.length, 17); assert.equal(withoutCloudRecovery(html), previous); assert.equal(html, release);
+  });
   console.log("\n▸ v3.17 — login, canteen-only and read-before-write regressions");
   await test("fresh second device downloads canteen-only cloud (zero workers) without a write", async () => {
     const db = new Server(data(["real-bill"])), d = await device(db);
@@ -350,6 +360,84 @@ function closedDialog(d) { d.w.document.getElementById("modalRoot").innerHTML = 
     d.S.data.canteen.entries.push(ctEntry("not-saved")); assert.equal(d.S.save(), false);
     assert.equal(d.w.localStorage.getItem(KEY), old); assert.equal(d.C.status, "storage"); assert.equal(d.C.dirty, false);
     assert.equal(db.writes.length, 0); d.w.Storage.prototype.setItem = set;
+  });
+  await test("cloud pre-write safety copy falls back to durable IndexedDB, remains downloadable and stays account-scoped", async () => {
+    const db = new Server(data(["base"])), d = await device(db, { indexedDB: true }); await d.login(); d.add("pending-local");
+    const set = d.w.Storage.prototype.setItem; let denied = 0;
+    d.w.Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("hisaabPro.recovery.v1.")) { denied++; throw new d.w.DOMException("Synthetic localStorage quota", "QuotaExceededError"); }
+      return set.call(this, key, value);
+    };
+    assert.equal(await d.C.pushNow(), true, "cloud write resumes only after IndexedDB commit");
+    assert.ok(denied > 0); assert.equal(d.C.status, "synced");
+    assert.deepEqual(rowIds(db), ["base", "pending-local"]); noOverwrite(db);
+    const recoveryKey = "hisaabPro.recovery.v1." + encodeURIComponent(d.C.scope);
+    assert.equal(d.w.localStorage.getItem(recoveryKey), null, "migrated local recovery blob releases quota");
+    const copies = await d.H.Recovery.listAll();
+    const snapshot = copies.find((copy) => copy.reason === "Cloud write se pehle");
+    assert.ok(snapshot); assert.equal(snapshot.backend, "indexeddb");
+    assert.deepEqual(snapshot.payload.canteen.entries.map((entry) => entry.id), ["base"]);
+    d.H.Recovery.open(); await sleep(10);
+    assert.match(d.w.document.getElementById("recoveryCopies").textContent, /IndexedDB/);
+    await d.H.Recovery.download(snapshot.id); assert.equal(d.downloads.length, 1);
+    assert.match(d.downloads[0].name, /^hisaab-safety-copy-/);
+    await d.C.signOut(); await d.login(B);
+    assert.equal((await d.H.Recovery.listAll()).length, 0, "another account cannot see A's IndexedDB snapshot");
+    await d.C.signOut(); await d.login(A);
+    assert.ok((await d.H.Recovery.listAll()).some((copy) => copy.id === snapshot.id), "A's IndexedDB copy remains after account switching");
+    d.w.Storage.prototype.setItem = set;
+  });
+  await test("pre-write failure is fail-closed and now exposes the local quota plus unavailable fallback", async () => {
+    const db = new Server(data(["base"])), d = await device(db); await d.login(); d.add("must-stay-local");
+    const oldLocal = d.w.localStorage.getItem(KEY), set = d.w.Storage.prototype.setItem;
+    d.w.Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("hisaabPro.recovery.v1.")) throw new d.w.DOMException("Synthetic localStorage quota", "QuotaExceededError");
+      return set.call(this, key, value);
+    };
+    assert.equal(await d.C.pushNow(), false); d.w.Storage.prototype.setItem = set;
+    assert.equal(d.C.status, "storage"); assert.match(d.C.lastError, /QuotaExceededError/);
+    assert.match(d.C.lastError, /IndexedDB fallback failed/);
+    assert.equal(d.w.localStorage.getItem(KEY), oldLocal, "local canonical snapshot stays byte-for-byte intact");
+    assert.deepEqual(d.ids(), ["base", "must-stay-local"]); assert.deepEqual(rowIds(db), ["base"]);
+    assert.equal(db.writes.length, 0); assert.equal(d.C.dirty, true); noOverwrite(db);
+  });
+  await test("an edit during an asynchronous backup blocks stale cloud adoption and remains retryable", async () => {
+    const db = new Server(data(["base"])), d = await device(db); await d.login();
+    const remote = db.get().payload; remote.canteen.entries.push(ctEntry("remote-during-backup")); db.set(A, remote, "2026-11-14T11:00:00.000Z");
+    const entered = deferred(), release = deferred(), capture = d.H.Recovery.captureAsync.bind(d.H.Recovery); let waitOnce = true;
+    d.H.Recovery.captureAsync = async (...args) => {
+      if (waitOnce) { waitOnce = false; entered.resolve(); await release.promise; }
+      return capture(...args);
+    };
+    const pull = d.C.maybePull(); await entered.promise;
+    d.add("local-during-backup"); release.resolve();
+    assert.equal(await pull, false); assert.deepEqual(d.ids(), ["base", "local-during-backup"]);
+    assert.deepEqual(rowIds(db), ["base", "remote-during-backup"]); assert.equal(db.writes.length, 0);
+    assert.equal(d.C.status, "pending"); assert.equal(d.C.dirty, true);
+    d.H.Recovery.captureAsync = capture;
+    assert.equal(await d.C.pushNow(), true);
+    assert.deepEqual(rowIds(db), ["base", "local-during-backup", "remote-during-backup"]); noOverwrite(db);
+  });
+  await test("an Attendance-only checkpoint never counts as a full cloud pre-write snapshot", async () => {
+    const rules = { dayStart: "09:00", dayEnd: "18:00", nightStart: "21:00", nightEnd: "06:00", standardMinutes: 480,
+      halfDayMinutes: 240, breakMinutes: 60, lateGraceMinutes: 10, earlyGraceMinutes: 0, paidLeave: true, paidHoliday: true, paidWeekOff: false };
+    const manager = { id: "manager-only", name: "Only manager", code: "OM-1", defaultShift: "day", active: true, joinedOn: "", endedOn: "",
+      department: "Operations", phone: "", note: "", createdAt: 1, updatedAt: 1 };
+    const attendance = { managers: [manager], records: [{ id: "att-only", managerId: manager.id, date: "2026-11-14", shift: "day", mode: "tap",
+      status: "present", checkIn: "", checkOut: "", inNextDay: false, outNextDay: false, breakMinutes: 0, policy: rules, note: "", createdAt: 1, updatedAt: 1 }], history: [], settings: rules };
+    const payload = { settings: {}, workers: [], records: [], canteen: { entries: [], rates: [], log: [], demo: false }, attendance };
+    const d = await device(new Server(), { payload });
+    assert.equal(d.H.Recovery.captureAttendance(d.S.data, "compact attendance checkpoint"), true);
+    const set = d.w.Storage.prototype.setItem;
+    d.w.Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("hisaabPro.recovery.v1.")) throw new d.w.DOMException("Synthetic localStorage quota", "QuotaExceededError");
+      return set.call(this, key, value);
+    };
+    assert.equal(d.H.Recovery.capture(d.S.data, "required full snapshot"), false);
+    d.w.Storage.prototype.setItem = set;
+    assert.equal(d.H.Recovery.capture(d.S.data, "required full snapshot"), true);
+    const full = d.H.Recovery.list().find((copy) => copy.reason === "required full snapshot");
+    assert.ok(full && !full.scope); assert.ok(Array.isArray(full.payload.workers)); assert.ok(full.payload.attendance.records.length);
   });
   await test("invalid/partial cloud payload is not normalized into an empty overwrite", async () => {
     const db = new Server(data(["base"])), d = await device(db); await d.login();

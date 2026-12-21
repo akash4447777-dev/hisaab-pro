@@ -49,6 +49,7 @@ function section(source,start,end){
  return {from,to:finish,text:source.slice(from,finish)};
 }
 function withoutSeasonalAnimations(source){
+ if(source.includes('const APP_VERSION = "3.49";'))source=require('./cloud-recovery-v3.49-compat').withoutCloudRecovery(source);
  if(source.includes('const APP_VERSION = "3.48";'))source=require('./attendance-recovery-v3.48-compat').withoutAttendanceRecovery(source);
  if(source.includes('/* v3.47 SEASONAL ANIMATION ENGINE BEGIN'))source=require('./seasonal-animation-v3.47-compat').withoutSeasonalAnimations(source);
  if(source.includes('/* v3.46 SEASONAL ANIMATION ENGINE BEGIN'))source=require('./seasonal-animation-v3.46-compat').withoutSeasonalAnimations(source);

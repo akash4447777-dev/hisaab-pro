@@ -2058,7 +2058,7 @@ const rRate = (n) => { const x = Math.max(0, num(n)); return x >= 1 ? r2(x) : Ma
 /* rate dikhane ka format: <₹1 ho to 0.075 jaisa khula number, warna moneyS */
 const rateS = (n) => { const x = num(n); if (x > 0 && x < 1) return "₹" + String(Math.round((x + Number.EPSILON) * 10000) / 10000); return moneyS(x); };
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
-const APP_VERSION = "3.48";
+const APP_VERSION = "3.49";
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -3542,7 +3542,7 @@ function viewSettings(){
 
     '<div style="text-align:center;font-size:11.5px;color:var(--muted);margin-top:18px;line-height:1.7">'+
       'Panel <b style="color:var(--ink)">v<span data-ver></span></b> · Auto-update enabled<br>'+
-      'v3.48 — <b style="color:var(--ink)">Attendance-safe storage checkpoints</b>: Attendance changes now save a compact, mergeable Attendance-only safety copy instead of duplicating large unrelated data/photos; downloads remain complete JSON backups. Atomic save/history protections stay on. All 38 seasonal effects, including screenshot-inspired snowdrift, remain opt-in with manual preview and 10-second default rotation. No weather/location requests or schema change.<br>'+
+      'v3.49 — <b style="color:var(--ink)">Cloud recovery storage fallback</b>: If localStorage is too full for a required pre-write safety copy, keep the copy in this browser’s IndexedDB and continue only after that durable write succeeds. Recovery copies remain private to this browser/account and visible/downloadable; cloud writes still stop if the backup cannot be saved. No Google/Supabase credentials or schema changes.<br>'+
       'v3.44 — <b style="color:var(--ink)">Intelligent Smart Paste + Bulk Item Add via Paste</b>: Incoming-only bulk surface, optional common actual date/unit, flexible headed/headerless copied columns and whitelisted spelling/cell-order repairs. Saved-product stock ADD through the same dated audited writer; safe same-paste fuzzy new-name grouping prevents duplicate catalogue items, without transitive / unit / variant guesses. Invalid rows held with editable per-row corrections and same-source continuation; visible before + In - Out = available, saved/recorded/unresolved report and premium saved-only PDF. Original sources, exact units, opening/dated ledger/dedup/account/cancel/rollback guards retained. No migration, second ledger, external AI upload or finance change.<br>'+
       'v3.43 — <b style="color:var(--ink)">Smart Stock Sale + highlighted product matches</b>: Fast local search / suggestions, one multi-product Sale or named custom package, editable quantities / actual INR prices / line discounts, exact-unit quantities and automatic totals. Confirm once for atomic dated-ledger stock deduction; complete price-aware Sale History, whole-sale Edit / Delete / reuse / premium PDF. Message / Screenshot / Smart Paste show original nonexact names beside highlighted ranked choices with available stock and similarity; one-tap selection. Unique safe 75%+ spelling / abbreviation matches retained; ambiguous units / models / variants never silently chosen. Old unpriced entries stay unpriced, no migration or seed; finance / customer accounts untouched.<br>'+
       'v3.42 — <b style="color:var(--ink)">Smart Paste: automatic Stock entry</b>: Smart Paste mein user Paste kare toh clear text / lists / tables ko pehchaan, 75%+ safe product matching, asli dates / exact units, duplicate aur complete dated-ledger checks ke baad valid entries ek combo mein apne-aap save. Sirf genuinely unclear items ki clarification, partial-success report + same-combo retry, result download aur approved premium PDF. Missing date / year / unit / quantity / roles, ambiguous variants aur opening inclusion guess nahi. Old review / screenshot / links unchanged; no AI upload, schema change ya data migration.<br>'+
@@ -4910,6 +4910,69 @@ function unpackLocal(raw) {
   };
   return decode(value.tree);
 }
+const RECOVERY_DB_NAME = "hisaabPro.recovery.v1";
+const RECOVERY_DB_STORE = "copies";
+function recoveryErrorText(error, fallback) {
+  if (!error) return fallback;
+  const detail = error && error.message ? error.message : fallback;
+  return (error.name && error.name !== "Error" ? error.name + ": " : "") + detail;
+}
+function recoveryDbOpen() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) return reject(new Error("Browser IndexedDB available nahi — external JSON backup banayein."));
+    let request;
+    try { request = window.indexedDB.open(RECOVERY_DB_NAME, 1); }
+    catch (e) { reject(e); return; }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(RECOVERY_DB_STORE)) db.createObjectStore(RECOVERY_DB_STORE, { keyPath: "id" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Expanded browser recovery storage open nahi hua."));
+    request.onblocked = () => reject(new Error("Browser recovery storage doosre tab me busy hai — tab refresh karke retry karein."));
+  });
+}
+function recoveryDbList(owner) {
+  const account = owner || "local";
+  return recoveryDbOpen().then((db) => new Promise((resolve, reject) => {
+    let tx, result = [];
+    try { tx = db.transaction(RECOVERY_DB_STORE, "readonly"); }
+    catch (e) { db.close(); reject(e); return; }
+    const req = tx.objectStore(RECOVERY_DB_STORE).getAll();
+    req.onsuccess = () => {
+      result = (req.result || []).filter((copy) => copy.owner === account).map((copy) => {
+        const clean = { ...copy, backend: "indexeddb" }; delete clean.owner; return clean;
+      });
+    };
+    req.onerror = () => reject(req.error || new Error("Expanded recovery copy read nahi hui."));
+    tx.oncomplete = () => { db.close(); resolve(result); };
+    tx.onerror = () => { db.close(); reject(tx.error || new Error("Expanded recovery list read nahi hui.")); };
+    tx.onabort = () => { db.close(); reject(tx.error || new Error("Expanded recovery list abort ho gayi.")); };
+  }));
+}
+function recoveryDbReplace(owner, copies) {
+  const account = owner || "local";
+  return recoveryDbOpen().then((db) => new Promise((resolve, reject) => {
+    let tx, failure = null;
+    try { tx = db.transaction(RECOVERY_DB_STORE, "readwrite"); }
+    catch (e) { db.close(); reject(e); return; }
+    const store = tx.objectStore(RECOVERY_DB_STORE), req = store.getAll();
+    req.onsuccess = () => {
+      try {
+        (req.result || []).filter((copy) => copy.owner === account).forEach((copy) => store.delete(copy.id));
+        copies.forEach((copy) => {
+          const saved = syncClone(copy); delete saved.owner; delete saved.backend;
+          store.put({ ...saved, owner: account, backend: "indexeddb" });
+        });
+      } catch (e) { failure = e; try { tx.abort(); } catch (ignored) {} }
+    };
+    req.onerror = () => { failure = req.error; try { tx.abort(); } catch (ignored) {} };
+    tx.oncomplete = () => { db.close(); resolve(true); };
+    tx.onerror = () => { db.close(); reject(failure || tx.error || new Error("Expanded recovery copy save nahi hui.")); };
+    tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Expanded recovery copy save abort ho gayi.")); };
+  }));
+}
+
 function syncCollections(d) {
   const c = d && d.canteen || {};
   return { workers: d && d.workers || [], records: d && d.records || [], entries: c.entries || [], rates: c.rates || [], parties: ctSavedPartyRows(d),
@@ -4949,18 +5012,20 @@ const Recovery = {
     catch (e) { return []; }
   },
   capture(data, reason, scope) {
+    this.lastError = "";
     if (!data || !hasUserData(data) || Store.pristineDemo(data)) return true;
     const owner = scope === undefined ? Cloud.scope : scope, copies = this.list(owner);
-    if (copies.some((x) => samePayload(x.payload, data))) return true;
+    if (copies.some((x) => x.scope !== "attendance" && samePayload(x.payload, data))) return true;
     const copy = { id: uid(), at: Date.now(), reason, payload: syncClone(data) };
     let next = [copy, ...copies].slice(0, 3);
     while (next.length) {
-      try { localStorage.setItem(recoveryKey(owner), packLocal(next)); return true; }
-      catch (e) { if (next.length === 1) break; next.pop(); }
+      try { localStorage.setItem(recoveryKey(owner), packLocal(next)); this.lastError = ""; return true; }
+      catch (e) { this.lastError = recoveryErrorText(e, "Browser local recovery copy save nahi hui."); if (next.length === 1) break; next.pop(); }
     }
     return false;
   },
   captureAttendance(data, reason, scope) {
+    this.lastError = "";
     if (!data || Store.pristineDemo(data)) return true;
     const attendance = syncClone(data.attendance || blankAttendance());
     const hasAttendance = attendance.managers.length || attendance.records.length || attendance.history.length ||
@@ -4971,45 +5036,144 @@ const Recovery = {
     const copy = { id: uid(), at: Date.now(), reason, scope: "attendance", payload: { attendance } };
     let next = [copy, ...copies].slice(0, 3);
     while (next.length) {
-      try { localStorage.setItem(recoveryKey(owner), packLocal(next)); return true; }
-      catch (e) { if (next.length === 1) break; next.pop(); }
+      try { localStorage.setItem(recoveryKey(owner), packLocal(next)); this.lastError = ""; return true; }
+      catch (e) { this.lastError = recoveryErrorText(e, "Attendance local recovery copy save nahi hui."); if (next.length === 1) break; next.pop(); }
     }
     return false;
   },
-  download(id) {
-    const copy = this.list().find((x) => x.id === id);
-    if (copy) {
+  async listAll(scope) {
+    const owner = scope === undefined ? Cloud.scope : scope, local = this.list(owner);
+    this.lastError = "";
+    if (!window.indexedDB) return local;
+    try {
+      const expanded = await recoveryDbList(owner), byId = new Map();
+      [...local, ...expanded].forEach((copy) => { if (copy && copy.id) byId.set(copy.id, copy); });
+      return [...byId.values()].sort((a, b) => Number(b.at) - Number(a.at)).slice(0, 3);
+    } catch (e) {
+      this.lastError = recoveryErrorText(e, "Expanded recovery copies read nahi hui.");
+      return local;
+    }
+  },
+  async captureAsync(data, reason, scope) {
+    if (!data || !hasUserData(data) || Store.pristineDemo(data)) { this.lastError = ""; return true; }
+    if (this.capture(data, reason, scope)) return true;
+    const owner = scope === undefined ? Cloud.scope : scope, localError = this.lastError;
+    let localRaw = null;
+    try { localRaw = localStorage.getItem(recoveryKey(owner)); } catch (ignored) {}
+    try {
+      const [local, expanded] = await Promise.all([Promise.resolve(this.list(owner)), recoveryDbList(owner)]);
+      const existing = [...expanded, ...local].find((copy) => copy.scope !== "attendance" && samePayload(copy.payload, data));
+      const backup = existing
+        ? { ...existing, at: Date.now(), reason }
+        : { id: uid(), at: Date.now(), reason, payload: syncClone(data) };
+      const others = new Map();
+      [...expanded, ...local].forEach((copy) => { if (copy && copy.id && copy.id !== backup.id) others.set(copy.id, copy); });
+      const next = [backup, ...[...others.values()].sort((a, b) => Number(b.at) - Number(a.at))].slice(0, 3);
+      await recoveryDbReplace(owner, next);
+      try { if (localRaw !== null && localStorage.getItem(recoveryKey(owner)) === localRaw) localStorage.removeItem(recoveryKey(owner)); } catch (ignored) {}
+      this.lastError = "";
+      return true;
+    } catch (e) {
+      this.lastError = "local recovery save failed (" + (localError || "localStorage write refused") + "); IndexedDB fallback failed (" + recoveryErrorText(e, "Expanded browser recovery storage save nahi hui.") + ")";
+      return false;
+    }
+  },
+  async captureAttendanceAsync(data, reason, scope) {
+    if (this.captureAttendance(data, reason, scope)) return true;
+    if (!data || Store.pristineDemo(data)) return true;
+    const owner = scope === undefined ? Cloud.scope : scope, localError = this.lastError;
+    const attendance = syncClone(data.attendance || blankAttendance());
+    let localRaw = null;
+    try { localRaw = localStorage.getItem(recoveryKey(owner)); } catch (ignored) {}
+    try {
+      const [local, expanded] = await Promise.all([Promise.resolve(this.list(owner)), recoveryDbList(owner)]);
+      const existing = [...expanded, ...local].find((copy) => copy.scope === "attendance" && syncStable(copy.payload && copy.payload.attendance) === syncStable(attendance));
+      const backup = existing
+        ? { ...existing, at: Date.now(), reason, scope: "attendance", payload: { attendance } }
+        : { id: uid(), at: Date.now(), reason, scope: "attendance", payload: { attendance } };
+      const others = new Map();
+      [...expanded, ...local].forEach((copy) => { if (copy && copy.id && copy.id !== backup.id) others.set(copy.id, copy); });
+      const next = [backup, ...[...others.values()].sort((a, b) => Number(b.at) - Number(a.at))].slice(0, 3);
+      await recoveryDbReplace(owner, next);
+      try { if (localRaw !== null && localStorage.getItem(recoveryKey(owner)) === localRaw) localStorage.removeItem(recoveryKey(owner)); } catch (ignored) {}
+      this.lastError = "";
+      return true;
+    } catch (e) {
+      this.lastError = "local Attendance recovery save failed (" + (localError || "localStorage write refused") + "); IndexedDB fallback failed (" + recoveryErrorText(e, "Expanded browser recovery storage save nahi hui.") + ")";
+      return false;
+    }
+  },
+  async download(id) {
+    const owner = Cloud.scope;
+    try {
+      const copy = (await this.listAll(owner)).find((x) => x.id === id);
+      if (owner !== Cloud.scope) return toast("Account badal gaya — backup download cancel hai", "bad");
+      if (!copy) return toast("Safety copy nahi mili — current JSON backup download karein", "bad");
       const payload = copy.scope === "attendance" ? { ...syncClone(Store.data), attendance: syncClone(copy.payload.attendance) } : copy.payload;
       const prefix = copy.scope === "attendance" ? "hisaab-attendance-safety-copy-" : "hisaab-safety-copy-";
       downloadJson(payload, prefix + new Date(copy.at).toISOString().slice(0, 10) + ".json");
-    }
+    } catch (e) { toast(e && e.message || "Safety copy download nahi hui", "bad"); }
   },
   merge(id) {
-    const copy = this.list().find((x) => x.id === id), owner = Cloud.scope;
-    if (!copy) return;
-    confirmDialog("Safety copy se data jodein?", "Is copy ki missing entries wapas judengi. Maujooda matching entries ke values nahi badlenge. Sync me conflict hua to alag choice aayegi.", "Data jodo", () => {
+    const owner = Cloud.scope;
+    const show = (copy) => {
       if (owner !== Cloud.scope) return toast("Account badal gaya — purani recovery choice cancel hai", "bad");
-      const before = syncClone(Store.data);
-      const backedUp = copy.scope === "attendance" ? this.captureAttendance(before, "Attendance recovery merge se pehle") : this.capture(before, "Safety copy jodne se pehle");
-      if (!backedUp) return toast("Safety backup ke liye storage nahi — JSON download karein", "bad");
-      const recovered = mergeSyncData(syncView(blankData()), syncView(Store.data), syncView(copy.payload), "local").data;
-      try { attValidate(recovered.attendance); if (copy.scope !== "attendance") stkRecoveryCheck(recovered, before, copy.payload); } catch (e) { toast(e.message, "bad"); return; }
-      Store.data = normalizeData(recovered);
-      if (!Store.save()) { Store.data = before; return; }
-      render(); toast("Safety copy ka data jod diya — cloud status check karein", "ok");
+      if (!copy) return toast("Safety copy nahi mili — current JSON backup download karein", "bad");
+      confirmDialog("Safety copy se data jodein?", "Is copy ki missing entries wapas judengi. Maujooda matching entries ke values nahi badlenge. Sync me conflict hua to alag choice aayegi.", "Data jodo", () => {
+        if (owner !== Cloud.scope) return toast("Account badal gaya — purani recovery choice cancel hai", "bad");
+        const beforeRef = Store.data, before = syncClone(Store.data), beforeRaw = JSON.stringify(Store.data), version = Cloud.editVersion;
+        const applyRecovery = () => {
+          if (owner !== Cloud.scope || Store.data !== beforeRef || Cloud.editVersion !== version || JSON.stringify(Store.data) !== beforeRaw)
+            return toast("Backup ke dauran account/data badla — recovery merge cancel hai; dobara try karein", "bad");
+          const recovered = mergeSyncData(syncView(blankData()), syncView(Store.data), syncView(copy.payload), "local").data;
+          try { attValidate(recovered.attendance); if (copy.scope !== "attendance") stkRecoveryCheck(recovered, before, copy.payload); } catch (e) { toast(e.message, "bad"); return; }
+          Store.data = normalizeData(recovered);
+          if (!Store.save()) { Store.data = before; return; }
+          render(); toast("Safety copy ka data jod diya — cloud status check karein", "ok");
+        };
+        const backedUp = copy.scope === "attendance" ? this.captureAttendance(before, "Attendance recovery merge se pehle") : this.capture(before, "Safety copy jodne se pehle");
+        if (backedUp) return applyRecovery();
+        const fallback = copy.scope === "attendance" ? this.captureAttendanceAsync(before, "Attendance recovery merge se pehle") : this.captureAsync(before, "Safety copy jodne se pehle");
+        fallback.then((ok) => {
+          if (!ok) return toast("Safety backup nahi ban paayi: " + this.lastError + " — pehle JSON backup download karein", "bad");
+          applyRecovery();
+        }).catch((e) => toast(e && e.message || "Recovery merge nahi hua", "bad"));
+      });
+    };
+    const local = this.list(owner).find((x) => x.id === id);
+    if (local) return show(local);
+    if (!window.indexedDB) return show(null);
+    this.listAll(owner).then((copies) => show(copies.find((x) => x.id === id))).catch((e) => {
+      if (owner === Cloud.scope) toast(e && e.message || "Safety copy read nahi hui", "bad");
     });
   },
+  copyCards(copies) {
+    const warning = this.lastError ? '<div class="banner warn" style="font-size:12px;margin-bottom:10px">Expanded recovery storage list nahi padh paayi: ' + esc(this.lastError) + '</div>' : "";
+    return warning + (copies.length ? copies.map((copy) => '<div class="card" style="padding:12px;margin-bottom:10px">' +
+      '<b>' + esc(copy.reason) + (copy.scope === "attendance" ? ' · Attendance-only copy' : '') + '</b><div class="muted" style="font-size:12px">' + esc(new Date(copy.at).toLocaleString("en-IN")) + '<br>' +
+      esc(dataCountText(copy.payload)) + (copy.scope === "attendance" ? '<br>Other app data stays as currently saved; this copy can restore missing Attendance only.' : '') +
+      (copy.backend === "indexeddb" ? '<br>Saved in expanded browser recovery storage (IndexedDB).' : '') + '</div><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' +
+      '<button class="btn sm" data-act="recoveryDownload" data-id="' + esc(copy.id) + '">⤓ JSON backup</button>' +
+      '<button class="btn sm primary" data-act="recoveryMerge" data-id="' + esc(copy.id) + '">Missing data jodo</button></div></div>').join("") :
+      '<p>Abhi koi safety copy nahi. Naye cloud/import/delete changes se pehle copy automatically banegi. Purana JSON backup ho to Restore se khol sakte hain.</p>');
+  },
   open() {
-    const copies = this.list();
+    const owner = Cloud.scope, token = uid(); this.openToken = token; this.lastError = "";
     openModal('<div class="modal" style="max-width:620px"><div class="modal-h"><div><h3>🛟 Data safety copies</h3>' +
       '<p>Sirf is browser/account ki copies. Pehle se har jagah delete ho chuka data inke bina wapas nahi aa sakta.</p></div><button class="x" data-act="closeModal">✕</button></div>' +
-      '<div class="modal-b">' + (copies.length ? copies.map((copy) => '<div class="card" style="padding:12px;margin-bottom:10px">' +
-        '<b>' + esc(copy.reason) + (copy.scope === "attendance" ? ' · Attendance-only copy' : '') + '</b><div class="muted" style="font-size:12px">' + esc(new Date(copy.at).toLocaleString("en-IN")) + '<br>' +
-        esc(dataCountText(copy.payload)) + (copy.scope === "attendance" ? '<br>Other app data stays as currently saved; this copy can restore missing Attendance only.' : '') + '</div><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' +
-        '<button class="btn sm" data-act="recoveryDownload" data-id="' + esc(copy.id) + '">⤓ JSON backup</button>' +
-        '<button class="btn sm primary" data-act="recoveryMerge" data-id="' + esc(copy.id) + '">Missing data jodo</button></div></div>').join("") :
-        '<p>Abhi koi safety copy nahi. Naye cloud/import/delete changes se pehle copy automatically banegi. Purana JSON backup ho to Restore se khol sakte hain.</p>') +
-      '</div><div class="modal-f"><button class="btn" data-act="exportData">⤓ Current data backup</button><button class="btn" data-act="closeModal">Band karo</button></div></div>');
+      '<div class="modal-b"><div id="recoveryCopies">' + this.copyCards(this.list(owner)) + '</div></div>' +
+      '<div class="modal-f"><button class="btn" data-act="exportData">⤓ Current data backup</button><button class="btn" data-act="closeModal">Band karo</button></div></div>');
+    if (!window.indexedDB) return;
+    this.listAll(owner).then((copies) => {
+      if (owner !== Cloud.scope || this.openToken !== token) return;
+      const list = typeof document !== "undefined" && document.getElementById("recoveryCopies");
+      if (list) list.innerHTML = this.copyCards(copies);
+    }).catch((e) => {
+      if (owner !== Cloud.scope || this.openToken !== token) return;
+      this.lastError = recoveryErrorText(e, "Recovery list load nahi hui.");
+      const list = typeof document !== "undefined" && document.getElementById("recoveryCopies");
+      if (list) list.innerHTML = this.copyCards(this.list(owner));
+    });
   }
 };
 
@@ -5124,9 +5288,11 @@ const Cloud = {
     this.resetSession(); this.offlineMode = false;
     const oldState = { scope: this.scope, base: this.base, stamp: this.stamp, dirty: this.dirty, lastSync: this.lastSync };
     const nextScope = syncScope(this.cfg, user), oldScope = this.scope;
+    const currentRef = Store.data, currentRaw = JSON.stringify(Store.data), currentVersion = this.editVersion;
     const current = syncClone(Store.data), cached = this.readCache(nextScope);
     const initial = oldScope === nextScope ? (Store.pristineDemo(current) ? blankData() : current) : cached ? cached.working : oldScope ? blankData() : Store.pristineDemo(current) ? blankData() : current;
-    if (oldScope !== nextScope && !Recovery.capture(current, "Account login se pehle", oldScope)) throw new Error("Account badalne se pehle backup nahi ban paya. JSON download karein.");
+    if (oldScope !== nextScope && !await Recovery.captureAsync(current, "Account login se pehle", oldScope)) throw new Error("Account badalne se pehle backup nahi ban paya: " + Recovery.lastError + ". JSON download karein.");
+    if (Store.data !== currentRef || this.editVersion !== currentVersion || JSON.stringify(Store.data) !== currentRaw) throw new Error("Backup ke dauran local data badla — account switch cancel hai; dobara try karein.");
     this.user = user; this.scope = nextScope;
     this.base = cached && cached.base || null; this.stamp = cached && cached.stamp || null;
     this.dirty = !!(cached && cached.dirty) || !this.base && hasUserData(initial);
@@ -5200,9 +5366,10 @@ const Cloud = {
     clearTimeout(this.pushTimer);
     askWhichData();
   },
-  applyMerged(data, base, stamp, dirty, ctx) {
+  async applyMerged(data, base, stamp, dirty, ctx) {
     if (!this.current(ctx)) return false;
-    const before = syncClone(Store.data), old = { base: this.base, stamp: this.stamp, dirty: this.dirty, lastSync: this.lastSync };
+    const beforeRef = Store.data, before = syncClone(Store.data), beforeRaw = JSON.stringify(Store.data), version = this.editVersion;
+    const old = { base: this.base, stamp: this.stamp, dirty: this.dirty, lastSync: this.lastSync };
     attValidate(data.attendance); stkValidate(stkData(data));
     const next = normalizeData(data);
     if (before.settings && before.settings.theme) next.settings.theme = before.settings.theme;
@@ -5210,7 +5377,19 @@ const Cloud = {
       const error = new Error("Editor/dialog khula hai — uske stale draft par cloud changes apply nahi kiye. Close/Save ke baad sync retry hoga.");
       error.code = "EDITOR_OPEN"; throw error;
     }
-    if (!samePayload(before, next) && !Recovery.capture(before, "Cloud sync se pehle")) throw new Error("Safety backup ke liye storage nahi. Current JSON backup lekar jagah khaali karein.");
+    if (!samePayload(before, next) && !await Recovery.captureAsync(before, "Cloud sync se pehle")) {
+      const error = new Error("Cloud sync se pehle local safety copy nahi ban paayi: " + Recovery.lastError + ". Current JSON backup download karein.");
+      error.code = "RECOVERY_STORAGE"; throw error;
+    }
+    if (!this.current(ctx)) return false;
+    if (Store.data !== beforeRef || this.editVersion !== version || JSON.stringify(Store.data) !== beforeRaw) {
+      const error = new Error("Local data backup ke dauran badla — cloud update abhi apply nahi hua; sync dobara try hoga.");
+      error.code = "LOCAL_CHANGED"; throw error;
+    }
+    if (($("#overlay") || ssaHasDraft()) && !samePayload(before, next)) {
+      const error = new Error("Editor/dialog khula hai — uske stale draft par cloud changes apply nahi kiye. Close/Save ke baad sync retry hoga.");
+      error.code = "EDITOR_OPEN"; throw error;
+    }
     this.base = syncClone(base); this.stamp = stamp; this.dirty = dirty;
     if (!dirty) this.lastSync = Date.parse(stamp) || Date.now();
     Store.data = next;
@@ -5255,20 +5434,20 @@ const Cloud = {
         const choiceValid = options.preference && result.details.every((detail) => (options.approved || []).some((ok) =>
           ok.path === detail.path && ok.local === detail.local && ok.remote === detail.remote));
         if (result.conflicts.length && !choiceValid) { this.hold(remote, result.conflicts, "fields", result.details, !!options.recover); return false; }
-        if (result.conflicts.length && !Recovery.capture(rdata, "Cloud values — conflict se pehle")) throw new Error("Conflict backup save nahi hua — overwrite roka gaya");
+        if (result.conflicts.length && !await Recovery.captureAsync(rdata, "Cloud values — conflict se pehle")) { const error = new Error("Cloud conflict backup nahi ban paayi: " + Recovery.lastError + " — overwrite roka gaya"); error.code = "RECOVERY_STORAGE"; throw error; }
         if (choiceValid && result.conflicts.some(path => path.startsWith("settings.stockInventory"))) stkResolutionAudit(result.data, local, rdata, options.preference);
         const storedRemote = remote ? syncView(remote.payload) : rdata;
         if (samePayload(result.data, storedRemote)) {
-          this.applyMerged(result.data, rdata, remote && remote.updated_at || null, false, ctx);
+          if (!await this.applyMerged(result.data, rdata, remote && remote.updated_at || null, false, ctx)) return false;
           this._pending = null; this.retryDelay = 2000; this.setStatus("synced"); return true;
         }
         /* No sample/empty first-login upload; read failure never reaches here. */
         if (!remote && !hasUserData(result.data)) {
-          this.applyMerged(result.data, rdata, null, false, ctx);
+          if (!await this.applyMerged(result.data, rdata, null, false, ctx)) return false;
           this._pending = null; this.setStatus("synced"); return true;
         }
-        if (remote && !Recovery.capture(rdata, "Cloud write se pehle")) throw new Error("Cloud pre-write backup save nahi hui — overwrite roka gaya");
-        this.applyMerged(result.data, rdata, remote && remote.updated_at || null, true, ctx);
+        if (remote && !await Recovery.captureAsync(rdata, "Cloud write se pehle")) { const error = new Error("Cloud pre-write backup save nahi hui: " + Recovery.lastError + " — overwrite roka gaya"); error.code = "RECOVERY_STORAGE"; throw error; }
+        if (!await this.applyMerged(result.data, rdata, remote && remote.updated_at || null, true, ctx)) return false;
         const sent = syncView(Store.data), revision = uid();
         const updatedAt = new Date(Math.max(Date.now(), (Date.parse(remote && remote.updated_at) || 0) + 1)).toISOString();
         const row = { user_id: ctx.userId, payload: { ...sent, _sync: { v: 2, revision, app: APP_VERSION,
@@ -5288,7 +5467,7 @@ const Cloud = {
         validateRemote(data);
         if (!samePayload(data.payload, sent)) throw new Error("Cloud ne bheja hua data confirm nahi kiya — pending rakha hai");
         const dirty = !samePayload(Store.data, sent);
-        this.applyMerged(Store.data, sent, data.updated_at || updatedAt, dirty, ctx);
+        if (!await this.applyMerged(Store.data, sent, data.updated_at || updatedAt, dirty, ctx)) return false;
         this._pending = null;
         if (!dirty) { this.retryDelay = 2000; this.setStatus("synced"); return true; }
         /* A save while the request was in flight is NOT acknowledged by it. */
@@ -5299,7 +5478,8 @@ const Cloud = {
       const code = e && e.code;
       const msg = code === "42501" || code === "PGRST301" ? "Cloud permission/session error — Supabase RLS/setup check karein; local data safe hai." :
         e && e.message || "Cloud sync fail — local data safe, retry pending";
-      this.setStatus(this.status === "storage" ? "storage" : code === "EDITOR_OPEN" ? "pending" : "offline", msg);
+      const backupBlocked = code === "RECOVERY_STORAGE" || code === "QuotaExceededError";
+      this.setStatus(this.status === "storage" || backupBlocked ? "storage" : code === "EDITOR_OPEN" || code === "LOCAL_CHANGED" ? "pending" : "offline", msg);
       this.retry(); return false;
     }
   },

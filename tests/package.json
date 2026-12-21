@@ -1,6 +1,6 @@
 {
   "name": "hisaab-pro-tests",
-  "version": "3.48.0",
+  "version": "3.49.0",
   "private": true,
   "description": "Hisaab — opt-in seasonal/festival animations, Smart Paste / Bulk Item Add, audited Stock / Sales / premium PDFs / Canteen / salary / Attendance / cloud safety tests",
   "scripts": {
@@ -53,6 +53,7 @@
     "test:stock:bulk:browser": "node stock-bulk.browser.js"
   },
   "devDependencies": {
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^26.0.0"
   }
 }
