@@ -5,6 +5,7 @@
 const assert = require("node:assert/strict");
 const { withoutLogoWriter } = require("./logo-compat");
 const { withoutStock } = require("./stock-compat");
+const { withoutAttendanceRecovery, hooks: attendanceRecoveryHooks } = require("./attendance-recovery-v3.48-compat");
 const fs = require("node:fs"), path = require("node:path");
 const { JSDOM, VirtualConsole } = require("jsdom");
 const html = fs.readFileSync(process.env.HISAAB_HTML || path.join(__dirname, "..", "hisaab_v3.html"), "utf8");
@@ -15,13 +16,24 @@ const base = { settings: { shopName: "Real Test Shop", ownerName: "Owner" },
   workers: [{ id: "salary-worker", name: "Salary Worker", type: "monthly", rate: 15000, active: true }],
   records: [{ id: "salary-month", workerId: "salary-worker", year: 2026, month: 10, presentDays: 24, absentDays: 2, totalHours: 0, advances: [], deductions: [], bonus: 0, status: "pending" }],
   canteen: { entries: [{ id: "real-bill", date: "2026-11-14", kind: "purchase", mode: "total", amount: 2800, paid: 1000, party: "Real supplier", items: [], createdAt: 1, updatedAt: 1 }], rates: [], log: [], demo: false } };
-function boot(payload = base, source = html) {
+function boot(payload = base, source = html, storageLimit = Infinity) {
   const vc = new VirtualConsole(); vc.on("jsdomError", (e) => runtime.push(e.message));
   const dom = new JSDOM(source, { runScripts: "dangerously", pretendToBeVisual: true, url: "https://example.test/hisaab/", virtualConsole: vc,
     beforeParse(w) {
       w.scrollTo = () => {}; w.print = () => {}; w.HTMLElement.prototype.scrollIntoView = () => {};
-      w.URL.createObjectURL = () => "blob:test"; w.URL.revokeObjectURL = () => {};
-      w.HTMLAnchorElement.prototype.click = function () {};
+      const blobs = new Map(), downloads = [];
+      w.URL.createObjectURL = (blob) => { const url = "blob:test-" + blobs.size; blobs.set(url, blob); return url; }; w.URL.revokeObjectURL = () => {};
+      w.HTMLAnchorElement.prototype.click = function () { if (this.download) downloads.push({ name: this.download, blob: blobs.get(this.href) }); };
+      w.__qaDownloads = downloads;
+      if (Number.isFinite(storageLimit)) {
+        const setItem = w.Storage.prototype.setItem;
+        w.Storage.prototype.setItem = function (key, value) {
+          let used = 0; for (let i = 0; i < this.length; i++) used += this.getItem(this.key(i)).length;
+          const old = this.getItem(key), next = used - (old === null ? 0 : old.length) + String(value).length;
+          if (next > storageLimit) throw new w.DOMException("Synthetic localStorage quota", "QuotaExceededError");
+          return setItem.call(this, key, value);
+        };
+      }
       if (payload) w.localStorage.setItem(KEY, JSON.stringify(payload));
     } });
   assert.ok(dom.window.Hisaab, "app boots"); windows.push(dom); return dom.window;
@@ -107,8 +119,43 @@ function assertPdf(pdf) {
 }
 (async () => {
   console.log("\n▸ Attendance schema, managers and safe compatibility");
+  await test("v3.48 attendance-safety patch reverses exactly to immutable v3.47", () => { const prior = fs.readFileSync(path.join(__dirname, "..", "Hisaab-Pro-v3.47.html"), "utf8"); assert.equal(attendanceRecoveryHooks.length, 8); assert.equal(withoutAttendanceRecovery(html), prior); });
   await test("old salary/canteen data boots byte-for-byte unchanged with empty attendance", () => { assert.ok(A); assert.equal(A.data().managers.length, 0); assert.equal(A.data().records.length, 0); salaryUnchanged(); });
   await test("no demo managers or fabricated attendance are loaded", () => { const fresh = boot(null).Hisaab; assert.equal(fresh.attendance.data().managers.length, 0); assert.equal(fresh.attendance.data().records.length, 0); });
+  await test("Attendance edits save with a compact checkpoint even when full-business duplication exceeds local-storage quota", () => {
+    const manager = { id: "quota-manager", name: "Quota Test", code: "QT-01", defaultShift: "day", active: true, joinedOn: "2026-01-01", createdAt: 1, updatedAt: 1 };
+    const record = { id: "quota-record", managerId: manager.id, date: "2026-11-14", shift: "day", mode: "tap", status: "present", checkIn: "", checkOut: "", policy: { ...A.defaults() }, note: "", createdAt: 1, updatedAt: 1 };
+    const large = { ...copy(base), settings: { ...base.settings, quotaFixture: "x".repeat(900_000) }, attendance: { managers: [manager], records: [record], history: [], settings: { ...A.defaults() } } };
+    const rawSize = JSON.stringify(large).length, d = boot(large, html, 1_100_000);
+    assert.ok(rawSize > 900_000 && rawSize < 1_100_000);
+    assert.equal(d.Hisaab.Recovery.capture(d.Hisaab.Store.data, "Full-copy quota control"), false, "the original full-business checkpoint does not fit");
+    const changed = d.Hisaab.attendance.saveRecord({ ...d.Hisaab.attendance.data().records[0], status: "absent", note: "Saved despite unrelated bulky records" });
+    assert.equal(changed.status, "absent");assert.equal(d.Hisaab.Store.data.settings.quotaFixture.length, 900_000);
+    const copyRecord = d.Hisaab.Recovery.list().find(item => item.scope === "attendance");
+    assert.ok(copyRecord, "an Attendance checkpoint was saved");assert.deepEqual(Object.keys(copyRecord.payload), ["attendance"]);
+    assert.equal(copyRecord.payload.attendance.records[0].status, "present", "pre-edit attendance is recoverable");
+    assert.equal(JSON.parse(d.localStorage.getItem(KEY)).attendance.records[0].status, "absent", "the edit reached canonical storage");
+  });
+  await test("Attendance-only recovery merges missing Attendance without replacing other modules; JSON download stays full-schema", async () => {
+    const manager = { id: "merge-manager", name: "Merge Test", code: "MG-01", defaultShift: "day", active: true, joinedOn: "2026-01-01", createdAt: 1, updatedAt: 1 };
+    const record = { id: "merge-record", managerId: manager.id, date: "2026-11-14", shift: "day", mode: "tap", status: "present", checkIn: "", checkOut: "", policy: { ...A.defaults() }, note: "Keep this mark", createdAt: 1, updatedAt: 1 };
+    const d = boot({ ...copy(base), attendance: { managers: [manager], records: [record], history: [], settings: { ...A.defaults() } } });
+    const recovery = d.Hisaab.Recovery;
+    const otherModules = { workers: copy(d.Hisaab.Store.data.workers), records: copy(d.Hisaab.Store.data.records), canteen: copy(d.Hisaab.Store.data.canteen) };
+    assert.equal(recovery.captureAttendance(d.Hisaab.Store.data, "Attendance test copy"), true);
+    const saved = recovery.list().find(item => item.scope === "attendance");assert.ok(saved);
+    recovery.open();const recoveryText=d.document.querySelector("#modalRoot").textContent;assert.ok(recoveryText.includes("Attendance-only copy"));assert.ok(recoveryText.includes("Other app data stays as currently saved"));
+    d.Hisaab.Store.data.attendance.records = [];
+    recovery.merge(saved.id);assert.ok(d.document.querySelector("#cfmOk"));d.document.querySelector("#cfmOk").click();
+    assert.equal(d.Hisaab.attendance.data().records[0].id, record.id);
+    assert.deepEqual(JSON.parse(JSON.stringify(d.Hisaab.Store.data.workers)), otherModules.workers);
+    assert.deepEqual(JSON.parse(JSON.stringify(d.Hisaab.Store.data.records)), otherModules.records);
+    assert.deepEqual(JSON.parse(JSON.stringify(d.Hisaab.Store.data.canteen)), otherModules.canteen);
+    recovery.download(saved.id);const download = d.__qaDownloads.at(-1);assert.ok(download.name.startsWith("hisaab-attendance-safety-copy-"));
+    const exported = JSON.parse(await new Promise((resolve, reject) => { const reader = new d.FileReader();reader.onload = () => resolve(reader.result);reader.onerror = () => reject(reader.error);reader.readAsText(download.blob); }));
+    assert.deepEqual(exported.workers, otherModules.workers);assert.deepEqual(exported.records, otherModules.records);assert.deepEqual(exported.canteen, otherModules.canteen);
+    assert.equal(exported.attendance.records[0].id, record.id);assert.ok(Array.isArray(exported.workers) && Array.isArray(exported.records), "download can be imported as a complete app backup");
+  });
   await test("blank schema preserves independent legacy metadata for backup compatibility", () => { const a = A.blank(), b = A.blank(); a.settings.dayStart = "08:00"; assert.equal(b.settings.dayStart, "09:00"); assert.equal(b.settings.nightStart, "21:00"); assert.equal(b.settings.standardMinutes, 480); assert.equal(b.settings.halfDayMinutes, 240); });
   await test("add manager trims fields and normalizes a unique code", () => { reset(); const m = manager({ name: "  Aarav Sharma  ", code: " m-001 " }); assert.equal(m.name, "Aarav Sharma"); assert.equal(m.code, "M-001"); assert.equal(m.active, true); assert.ok(m.createdAt); salaryUnchanged(); });
   await test("new manager codes can be generated dynamically", () => { const m = A.saveManager({ name: "Another manager", defaultShift: "night" }); assert.ok(m.code.startsWith("M-")); assert.equal(A.data().managers.length, 2); });
@@ -539,7 +586,7 @@ function assertPdf(pdf) {
     try{w.Date.now=()=>++tick;m=manager();mark(m,{mode:'time',checkIn:'10:32',checkOut:'13:33',outNextDay:true,note:'Original note retained'});}finally{w.Date.now=fixtureClock;}
     const payload=copy(S.data),old=boot(payload,fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.25.html'),'utf8')),OA=old.Hisaab.attendance;
     const now=w.Date.now,oldNow=old.Date.now;w.Date.now=old.Date.now=()=>1794657600000;
-    try{const current=A.report(m.id,'2026-11-01','2026-11-30','all'),previous=OA.report(m.id,'2026-11-01','2026-11-30','all'),newZip=parseZip(A.xlsxBytes(current)),oldZip=parseZip(OA.xlsxBytes(previous));for(let i=1;i<=4;i++)assert.equal(newZip['xl/worksheets/sheet'+i+'.xml'],oldZip['xl/worksheets/sheet'+i+'.xml']);assert.equal(A.pdfString(current).replaceAll('Hisaab v3.47','Hisaab v3.25'),OA.pdfString(previous));}finally{w.Date.now=now;old.Date.now=oldNow;}
+    try{const current=A.report(m.id,'2026-11-01','2026-11-30','all'),previous=OA.report(m.id,'2026-11-01','2026-11-30','all'),newZip=parseZip(A.xlsxBytes(current)),oldZip=parseZip(OA.xlsxBytes(previous));for(let i=1;i<=4;i++)assert.equal(newZip['xl/worksheets/sheet'+i+'.xml'],oldZip['xl/worksheets/sheet'+i+'.xml']);assert.equal(A.pdfString(current).replaceAll('Hisaab v3.48','Hisaab v3.25'),OA.pdfString(previous));}finally{w.Date.now=now;old.Date.now=oldNow;}
     assert.deepEqual(copy(S.data),payload);salaryUnchanged();
   });
   await test('paper-register headers and comments remain literal text with no workbook formulas, macros or external links',()=>{

@@ -2058,7 +2058,7 @@ const rRate = (n) => { const x = Math.max(0, num(n)); return x >= 1 ? r2(x) : Ma
 /* rate dikhane ka format: <₹1 ho to 0.075 jaisa khula number, warna moneyS */
 const rateS = (n) => { const x = num(n); if (x > 0 && x < 1) return "₹" + String(Math.round((x + Number.EPSILON) * 10000) / 10000); return moneyS(x); };
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
-const APP_VERSION = "3.47";
+const APP_VERSION = "3.48";
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -2238,7 +2238,7 @@ const Store = {
     if (!options.bootstrap && changed && previous && this.pristineDemo(previous)) {
       this.data.settings.demo = false; this.data.canteen.demo = false;
     }
-    if (!options.bootstrap && changed && previous && (options.checkpoint || removedRows(previous, this.data)) && !Recovery.capture(previous, "Local restore/delete se pehle")) {
+    if (!options.bootstrap && !options.attendanceSafetyCaptured && changed && previous && (options.checkpoint || removedRows(previous, this.data)) && !Recovery.capture(previous, "Local restore/delete se pehle")) {
       Cloud.setStatus("storage", "Safety copy save nahi hui — storage full. JSON backup download karein.");
       this.unsaved = true; if (!silent) toast(Cloud.lastError, "bad");
       return false;
@@ -3542,7 +3542,7 @@ function viewSettings(){
 
     '<div style="text-align:center;font-size:11.5px;color:var(--muted);margin-top:18px;line-height:1.7">'+
       'Panel <b style="color:var(--ink)">v<span data-ver></span></b> · Auto-update enabled<br>'+
-      'v3.47 — <b style="color:var(--ink)">Screenshot-inspired winter snowfall</b>: 38 opt-in seasonal/festival Canvas effects with a quiet starry snowfall, a softly drifting snow ridge and a Hide snow control, plus 10-second automatic rotation by default, manual preview, fresh-effect rotation and reduced-motion/visibility guards. Settings remain device-local; weather/location requests stay disabled. No business-data/cloud/JSON changes.<br>'+
+      'v3.48 — <b style="color:var(--ink)">Attendance-safe storage checkpoints</b>: Attendance changes now save a compact, mergeable Attendance-only safety copy instead of duplicating large unrelated data/photos; downloads remain complete JSON backups. Atomic save/history protections stay on. All 38 seasonal effects, including screenshot-inspired snowdrift, remain opt-in with manual preview and 10-second default rotation. No weather/location requests or schema change.<br>'+
       'v3.44 — <b style="color:var(--ink)">Intelligent Smart Paste + Bulk Item Add via Paste</b>: Incoming-only bulk surface, optional common actual date/unit, flexible headed/headerless copied columns and whitelisted spelling/cell-order repairs. Saved-product stock ADD through the same dated audited writer; safe same-paste fuzzy new-name grouping prevents duplicate catalogue items, without transitive / unit / variant guesses. Invalid rows held with editable per-row corrections and same-source continuation; visible before + In - Out = available, saved/recorded/unresolved report and premium saved-only PDF. Original sources, exact units, opening/dated ledger/dedup/account/cancel/rollback guards retained. No migration, second ledger, external AI upload or finance change.<br>'+
       'v3.43 — <b style="color:var(--ink)">Smart Stock Sale + highlighted product matches</b>: Fast local search / suggestions, one multi-product Sale or named custom package, editable quantities / actual INR prices / line discounts, exact-unit quantities and automatic totals. Confirm once for atomic dated-ledger stock deduction; complete price-aware Sale History, whole-sale Edit / Delete / reuse / premium PDF. Message / Screenshot / Smart Paste show original nonexact names beside highlighted ranked choices with available stock and similarity; one-tap selection. Unique safe 75%+ spelling / abbreviation matches retained; ambiguous units / models / variants never silently chosen. Old unpriced entries stay unpriced, no migration or seed; finance / customer accounts untouched.<br>'+
       'v3.42 — <b style="color:var(--ink)">Smart Paste: automatic Stock entry</b>: Smart Paste mein user Paste kare toh clear text / lists / tables ko pehchaan, 75%+ safe product matching, asli dates / exact units, duplicate aur complete dated-ledger checks ke baad valid entries ek combo mein apne-aap save. Sirf genuinely unclear items ki clarification, partial-success report + same-combo retry, result download aur approved premium PDF. Missing date / year / unit / quantity / roles, ambiguous variants aur opening inclusion guess nahi. Old review / screenshot / links unchanged; no AI upload, schema change ya data migration.<br>'+
@@ -4960,9 +4960,29 @@ const Recovery = {
     }
     return false;
   },
+  captureAttendance(data, reason, scope) {
+    if (!data || Store.pristineDemo(data)) return true;
+    const attendance = syncClone(data.attendance || blankAttendance());
+    const hasAttendance = attendance.managers.length || attendance.records.length || attendance.history.length ||
+      syncStable(attendance.settings) !== syncStable(attDefaults());
+    if (!hasAttendance) return true;
+    const owner = scope === undefined ? Cloud.scope : scope, copies = this.list(owner);
+    if (copies.some((x) => x.scope === "attendance" && syncStable(x.payload && x.payload.attendance) === syncStable(attendance))) return true;
+    const copy = { id: uid(), at: Date.now(), reason, scope: "attendance", payload: { attendance } };
+    let next = [copy, ...copies].slice(0, 3);
+    while (next.length) {
+      try { localStorage.setItem(recoveryKey(owner), packLocal(next)); return true; }
+      catch (e) { if (next.length === 1) break; next.pop(); }
+    }
+    return false;
+  },
   download(id) {
     const copy = this.list().find((x) => x.id === id);
-    if (copy) downloadJson(copy.payload, "hisaab-safety-copy-" + new Date(copy.at).toISOString().slice(0, 10) + ".json");
+    if (copy) {
+      const payload = copy.scope === "attendance" ? { ...syncClone(Store.data), attendance: syncClone(copy.payload.attendance) } : copy.payload;
+      const prefix = copy.scope === "attendance" ? "hisaab-attendance-safety-copy-" : "hisaab-safety-copy-";
+      downloadJson(payload, prefix + new Date(copy.at).toISOString().slice(0, 10) + ".json");
+    }
   },
   merge(id) {
     const copy = this.list().find((x) => x.id === id), owner = Cloud.scope;
@@ -4970,9 +4990,10 @@ const Recovery = {
     confirmDialog("Safety copy se data jodein?", "Is copy ki missing entries wapas judengi. Maujooda matching entries ke values nahi badlenge. Sync me conflict hua to alag choice aayegi.", "Data jodo", () => {
       if (owner !== Cloud.scope) return toast("Account badal gaya — purani recovery choice cancel hai", "bad");
       const before = syncClone(Store.data);
-      if (!this.capture(before, "Safety copy jodne se pehle")) return toast("Safety backup ke liye storage nahi — JSON download karein", "bad");
+      const backedUp = copy.scope === "attendance" ? this.captureAttendance(before, "Attendance recovery merge se pehle") : this.capture(before, "Safety copy jodne se pehle");
+      if (!backedUp) return toast("Safety backup ke liye storage nahi — JSON download karein", "bad");
       const recovered = mergeSyncData(syncView(blankData()), syncView(Store.data), syncView(copy.payload), "local").data;
-      try { attValidate(recovered.attendance); stkRecoveryCheck(recovered, before, copy.payload); } catch (e) { toast(e.message, "bad"); return; }
+      try { attValidate(recovered.attendance); if (copy.scope !== "attendance") stkRecoveryCheck(recovered, before, copy.payload); } catch (e) { toast(e.message, "bad"); return; }
       Store.data = normalizeData(recovered);
       if (!Store.save()) { Store.data = before; return; }
       render(); toast("Safety copy ka data jod diya — cloud status check karein", "ok");
@@ -4983,8 +5004,8 @@ const Recovery = {
     openModal('<div class="modal" style="max-width:620px"><div class="modal-h"><div><h3>🛟 Data safety copies</h3>' +
       '<p>Sirf is browser/account ki copies. Pehle se har jagah delete ho chuka data inke bina wapas nahi aa sakta.</p></div><button class="x" data-act="closeModal">✕</button></div>' +
       '<div class="modal-b">' + (copies.length ? copies.map((copy) => '<div class="card" style="padding:12px;margin-bottom:10px">' +
-        '<b>' + esc(copy.reason) + '</b><div class="muted" style="font-size:12px">' + esc(new Date(copy.at).toLocaleString("en-IN")) + '<br>' +
-        esc(dataCountText(copy.payload)) + '</div><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' +
+        '<b>' + esc(copy.reason) + (copy.scope === "attendance" ? ' · Attendance-only copy' : '') + '</b><div class="muted" style="font-size:12px">' + esc(new Date(copy.at).toLocaleString("en-IN")) + '<br>' +
+        esc(dataCountText(copy.payload)) + (copy.scope === "attendance" ? '<br>Other app data stays as currently saved; this copy can restore missing Attendance only.' : '') + '</div><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' +
         '<button class="btn sm" data-act="recoveryDownload" data-id="' + esc(copy.id) + '">⤓ JSON backup</button>' +
         '<button class="btn sm primary" data-act="recoveryMerge" data-id="' + esc(copy.id) + '">Missing data jodo</button></div></div>').join("") :
         '<p>Abhi koi safety copy nahi. Naye cloud/import/delete changes se pehle copy automatically banegi. Purana JSON backup ho to Restore se khol sakte hain.</p>') +
@@ -9126,10 +9147,10 @@ function attTransaction(fn, checkpoint) {
   if (Store.storageProblem) throw new Error("Saved data cannot be read. Export a backup; automatic overwrite is blocked.");
   if (!Cloud.diskCurrent()) throw new Error(Cloud.lastError);
   const before = syncClone(Store.data), scope = (Cloud.scope || "local") + "|" + isoDate(new Date());
-  if ((attBackupScope !== scope || checkpoint) && !Recovery.capture(before, "Attendance automatic safety copy")) throw new Error("Safety copy could not be saved. Download JSON and free browser storage first.");
+  if ((attBackupScope !== scope || checkpoint) && !Recovery.captureAttendance(before, "Attendance automatic safety copy")) throw new Error("Attendance safety copy could not be saved. Download JSON and free browser storage first.");
   try {
     const value = fn(); attValidate(att());
-    if (!Store.save(false, { checkpoint: !!checkpoint })) throw new Error(Cloud.lastError || "Local save failed. Keep this page open and download a backup.");
+    if (!Store.save(false, { checkpoint: !!checkpoint, attendanceSafetyCaptured: true })) throw new Error(Cloud.lastError || "Local save failed. Keep this page open and download a backup.");
     attBackupScope = scope; return value;
   } catch (error) { Store.data = before; throw error; }
 }

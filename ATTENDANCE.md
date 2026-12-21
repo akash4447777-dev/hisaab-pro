@@ -466,9 +466,14 @@ stubs the native API while verifying real PDF `File` bytes and fallback download
 - Same `hisaabPro.v1` storage key, JSON backup and configured account cloud payload;
   no new account, table, backend or record migration is needed.
 - Automatic local safety copy before the first Attendance change each day/account,
-  plus destructive/replacement checkpoints. Up to **3 distinct copies**, subject
-  to available storage; download regular external JSON backups too.
-- Quota/save failure rolls the whole Attendance change back with an error. Stale
+  plus destructive/replacement checkpoints. Attendance checkpoints are compact and
+  contain only the pre-change Attendance section, so large unrelated Stock/Canteen
+  photos are not duplicated for an Attendance edit. They are clearly labeled and
+  merge only missing Attendance data; other modules stay untouched. Downloading one
+  creates a complete, valid JSON backup with current other modules plus the captured
+  Attendance snapshot. Up to **3 distinct copies** per account/browser; download
+  regular external JSON backups too.
+- Quota/save failure still rolls the whole Attendance change back with an error. Stale
   editor/account/disk baselines are blocked instead of silently overwriting.
 - Old JSON without Attendance preserves current Attendance. Included Attendance
   can replace it after validation/safety copy. Full erase includes Attendance;
