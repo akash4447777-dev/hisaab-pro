@@ -1,6 +1,6 @@
 # Hisaab Pro — tests (developer only)
 
-Ye folder **app ke liye zaroori nahi**. `hisaab_v3.html` / `Hisaab-Pro-v3.46.html` akeli file me chalti hai —
+Ye folder **app ke liye zaroori nahi**. `hisaab_v3.html` / `Hisaab-Pro-v3.48.html` akeli file me chalti hai —
 kisi install ki zaroorat nahi. Ye tests sirf tab chalao jab code me change kiya ho aur check karna ho
 ki opt-in animations, **Stock**, **Attendance**, **Canteen**, salary, PDF, loader aur **cross-device cloud sync** toot to nahi gaye.
 Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`](../CANTEEN-REPORTS.md) · [`ATTENDANCE.md`](../ATTENDANCE.md).
@@ -11,7 +11,7 @@ Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`
 cd tests
 npm ci               # lockfile se jsdom install hota hai
 npm test             # all current offline suites, including seasonal-animation first
-node canteen.test.js ../Hisaab-Pro-v3.46.html   # kisi aur file par chalana ho
+node canteen.test.js ../Hisaab-Pro-v3.48.html   # kisi aur file par chalana ho
 node stock.test.js      # 129 derived inventory/CRUD/audit/forms/import/recovery checks
 node stock-cloud.test.js # 36 CAS/RLS/conflict/offline/adversarial/photo safety checks
 npm run test:stock       # both original Stock targeted suites
@@ -30,13 +30,13 @@ npm run test:stock:suggestions # 43 highlighted ranking / abbreviation / model-u
 npm run test:stock:receipt # typed incoming links: no opening/available overwrite, review/new/existing/date/dedup/atomic
 node stock-combo.test.js --artifacts ../.cache/combo-pdf-qa # actual combined PDF
 node stock-easy.test.js --artifacts ../.cache/stock-pdf-qa # actual read-only Stock PDFs
-python3 ../scripts/build-seasonal-animations-v3.46.py # deterministic v3.46 build from immutable v3.45 + exact reversal
+python3 ../scripts/build-attendance-recovery-v3.48.py # deterministic v3.48 build from immutable v3.47 + exact reversal
 # Do NOT run the v3.45 build-seasonal-animations.py or historical build-stock-bulk.py; they can overwrite current release files.
-npm run test:seasonal-animation # 37 choices, 10-second rotation, opt-in/local-only, exact v3.45 reversal
+npm run test:seasonal-animation # 38 choices, 10-second rotation, opt-in/local-only, exact v3.46 reversal
 node loader.test.js  # sirf index.html loader ke tests
 node pdf.test.js     # fonts + bottom geometry + multi-page
 node cloud.test.js   # fake backend + independent browser stores, 126 sync checks
-node attendance.test.js # calculation, forms, backup, exports: 313 checks
+node attendance.test.js # calculation, forms, scoped recovery, exports: 316 checks
 node employees.test.js  # 33 whole-panel labels + legacy data/exports/CRUD checks
 node canteen-lines.test.js # 51 original-line, report/data-safety checks
 node canteen-pdf.test.js   # 50 seven-column/summary/full-source/data-safety checks
@@ -45,18 +45,19 @@ node canteen-filters.test.js --artifacts ../.cache/canteen-filters-qa # actual s
 node canteen-pdf.test.js --artifacts ../.cache/canteen-pdf-qa # optional actual PDFs
 node company-logo.test.js  # 63 upload/persistence/all-PDF/header/data-safety checks
 node canteen-lines.test.js --artifacts ../.cache/canteen-lines-qa # optional real PDFs
-HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.46.html)" npm test  # exact release, all current checks
+HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.48.html)" npm test  # exact release, all current checks
 node attendance.test.js --artifacts ../.cache/attendance-qa # real fixture PDF + .xlsx
 node pdf.test.js --artifacts ../.cache/pdf-qa # optional local sample PDFs
 ```
 
-Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. The exact v3.46 release must be selected with `HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.46.html)"` when running the full suite.
+Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. The exact v3.48 release must be selected with `HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.48.html)"` when running the full suite.
 
 ## Kya-kya test hota hai
 
 | Area | Checks |
 |---|---|
-| Seasonal & festival animations (v3.46), 10 | 37 unique effects (including 25 new choices) all preview on one canvas; automatic 10-second timer actually fires and selects a fresh effect; old v3.45 minute settings migrate without enabling a previously-off opt-in; manual preview and user-adjustable interval; browser-local config/history only, no business-data/backup/cloud writes; reduced-motion/visibility guards; exact Delhi/New Delhi 2026–27 date tables; no weather/location/network requests; two counted version hooks + two hashed modules reverse every immutable v3.45 byte |
+| Seasonal & festival animations (v3.47; 10 checks) | All 38 effects preview on one canvas, including the snowdrift / Hide snow control; automatic 10-second rotation, opt-in/device-local settings, migration/accessibility/calendar checks, no weather/location requests; compatibility reversal preserves the immutable v3.46 base |
+| Attendance recovery/storage (v3.48; 3 added checks) | Under a synthetic localStorage cap, saves an Attendance edit with a compact pre-edit Attendance-only checkpoint where full-business duplication cannot fit; scoped recovery merges Attendance without replacing other modules; downloaded scoped copy is a complete importable JSON backup; eight exact hooks reverse to immutable v3.47 |
 | Intelligent Smart / Bulk Paste (v3.44), 131 | dedicated incoming-only real paste, blank common actual date/unit (missing-only), flexible headed/headerless/quoted/Unicode columns and safe whitelisted field/cell repairs; saved-product additive stock, all-new-name look-ahead / pairwise fuzzy grouping / future sibling / unit / variant / initials / nontransitive guards; exact integer balance reports beyond per-entry limits; full500-character provenance boundary / oversized original and4,000-character correction quarantine / unchanged safe subsets / creator-snapshot and matching receipt-audit opening proof; same-combo inline row correction / original facts / saved-row immunity / replay / history / checkpoint / atomic rollback / account / cancellation / escaping / mock CAS safeguards; four hooks + four hashed modules restore EVERY immutable v3.43 byte |
 | Priced Stock Sale (v3.43 retained), 113 | exact paise/percent/thousandth arithmetic and limits, atomic multi-line save/edit/remove/replace/delete and duplicate replay, full dated/future capacity, optional field preservation, strict metadata/identity/audit validation, JSON/recovery/no-write upgrade, inline keyboard/cart/summary/reuse/stale/account/draft guards, rollback, saved-only price PDFs, connected whole-Sale concurrent-device conflicts; 48 exact hooks + four hashed modules restore EVERY immutable v3.42 byte |
 | Highlighted suggestions (v3.43), 43 | original item + prominent best-first saved product/current-stock/similarity cards, safe spelling/known abbreviations/raw75% threshold, initials review-only and five-point/omitted-model/unit/material/variant ambiguity, explicit Unmatched, one-click reviewed consent reset vs Smart same-source continuation, missing facts/stale/current-unit/XSS guards; no external lookup |
@@ -93,7 +94,7 @@ Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. T
 | Canteen item lines (v3.28), 51 | exact two × 500g reproduction against v3.27; every saved line/own rate/amount/source retained, duplicate lines in one entry, dates/case/units/kinds/lump-sum/zero/precision/order/escaping, non-mutating frozen input, daily/monthly UI + full print + all six PDF templates, 100-row continuation, honest 14-/6-line previews, real shared PDF File bytes, preserved cumulative rate analytics/CSV and complete raw storage/data/cloud state; 23 core/report function bodies plus full CSS unchanged |
 | Optional Canteen Chromium (49, not in npm test) | real old-release forms/PDF reproduce merged 1000g, byte-identical v3.27→current v3.44 storage navigation, native 500g per-row downloads/print/share Files, same-bill 37.50/50 own rates, correct grand total, 100 repeated rows, reload, cumulative catalog, 320/390px scrolling tables and every original salary/Attendance/canteen entry retained; print/share destinations stubbed |
 | Employee terminology (v3.27), 33 | whole-panel visible text/placeholders/tooltips, Employee navigation/add/edit/validation/statuses, stable g+w route and command search, destructive confirmations cancelled, unchanged monthly/hourly salary math/advances/deductions, salary PDF drawing ops differ only in labels, real CSV/print/share text, cloud display-only alias, old JSON import and raw-data compatibility, customer-entered names/notes/shop names untouched, 20 byte-identical core/report functions plus original CSS/fonts |
-| Attendance (v3.27), 313 | dynamic profiles/unique codes/same-name resolution, active/employment rules, Tap/Time + Morning/Afternoon/Evening/Night and legacy Day, strict post-11:45-PM monthly bonus thresholds/exclusions/full-month all-shift basis/next-morning/attendance-month attribution and duplicate-history exclusion, 12-hour Morning/Afternoon/Evening/Night clocks in both Check-in/Check-out, all eight same/next-day choices, exhaustive 1,440-minute round-trips with bare/same/next-day prefixes, clock-band boundaries/mismatch rejection, 12 afternoon=noon / 12 night=midnight, blank-only suggestions, v3.24 raw-storage reopening without time/history/financial mutation, invalid 24-hour input rejection, old record reopening, blank clocks/period suggestions, mobile numeric/Hindi entry, actual durations including 24h 01m / screenshot 27h 01m / 36h / 47h 59m, exact same/next-day combinations, reversed/equal rejection, no deductions/automatic target classification, manual half-day/credit snapshots, open check-ins, Sunday status/date/shift dedup, month/year boundaries, filters/search/pagination, duplicate prevention, bulk skip/overwrite, actual forms, calendar/ledger/day/week/month/custom/search/sort, dashboard/settings/keyboard, escaped text, history/actor/before-after, stale editor/account/disk guards, quota rollback, local reload, old JSON/demo/reset/recovery preservation, 250 managers + 750 records pagination and 2,000-history limit |
+| Attendance (v3.27 core + v3.48 recovery), 316 | dynamic profiles/unique codes/same-name resolution, active/employment rules, Tap/Time + Morning/Afternoon/Evening/Night and legacy Day, strict post-11:45-PM monthly bonus thresholds/exclusions/full-month all-shift basis/next-morning/attendance-month attribution and duplicate-history exclusion, 12-hour Morning/Afternoon/Evening/Night clocks in both Check-in/Check-out, all eight same/next-day choices, exhaustive 1,440-minute round-trips with bare/same/next-day prefixes, clock-band boundaries/mismatch rejection, 12 afternoon=noon / 12 night=midnight, blank-only suggestions, v3.24 raw-storage reopening without time/history/financial mutation, invalid 24-hour input rejection, old record reopening, blank clocks/period suggestions, mobile numeric/Hindi entry, actual durations including 24h 01m / screenshot 27h 01m / 36h / 47h 59m, exact same/next-day combinations, reversed/equal rejection, no deductions/automatic target classification, manual half-day/credit snapshots, open check-ins, Sunday status/date/shift dedup, month/year boundaries, filters/search/pagination, duplicate prevention, bulk skip/overwrite, actual forms, calendar/ledger/day/week/month/custom/search/sort, dashboard/settings/keyboard, escaped text, history/actor/before-after, stale editor/account/disk guards, quota rollback and Attendance-only checkpoint under a synthetic cap, pre-edit recovery, merge that preserves unrelated modules, complete JSON safety-copy download, exact v3.47 byte reversal, local reload, old JSON/demo/reset/recovery preservation, 250 managers + 750 records pagination and 2,000-history limit |
 | Attendance exports (included above) | top first-sheet summary with numeric distinct present/status days, all actual Sunday dates, per-month full-basis numeric bonus rates; photo-style Date / manager-status / IN / OUT / blank Advance / Shift / Hours / Credit / Notes grid; no fabricated advance amounts, totals or salary-employee joins; empty/partial/multi-month/long-summary/profile-newline safety; unchanged four v3.25 detail XMLs and Attendance PDF (except version footer), genuine individual PDF + 5-sheet OOXML XLSX; chosen manager/shift/custom dates, unmarked vs absent, xrefs/stream lengths/paper bounds, one/two-page monthly layouts and explicit oversized-range refusal, bundled Hindi font + complete OFL notice, ZIP/CRC/XML/numeric hours, Unicode/emoji/formula-safe literal text, reference-style ruled 7-column ledger + dated Sunday list + outlined bonus/rule box + numeric Excel bonus Summary, styled primary register (real dates / `[h]:mm`, borders, gold Sundays, status colours, merges, pinned identity/date columns, actual table filters and identity print titles), atomic totals/signatures, original history/legacy metadata, actual Blob MIME/filenames/ready-file links/no-gesture fallback/failure reporting and full Store/localStorage/history/sync-state invariance, nine byte-identical storage/cloud/financial/clock-action core function bodies plus unchanged attCalculate arithmetic (only three error messages updated), byte-identical v3.23 stylesheet/embedded fonts/shared PDF engine except three narrowly reversed v3.29 logo hooks, and salary/canteen non-mutation |
 | Attendance cloud (27 of the 126 cloud checks) | four-shift cloud adoption/concurrent merge/offline reload with legacy Day/Night intact and no salary bonus writes, long-shift upload/adoption/re-edit, independent records, same-natural-key dedup/conflict, note+clock merges vs atomic competing clock spans, profile/record deletion dependencies, duplicate code/moved-key collisions, full and partial legacy payloads, proven deletion vs unproven empties, durable offline reload, open-editor/account reset, invalid-cloud/quota rollback/recovery and rule conflicts |
 | Optional Employee Chromium (26, not in npm test) | real v3.26→v3.27 navigation with byte-identical raw data, eight live view label/tooltip audits, command search, add/edit/reload persistence under original keys, real salary CSV/six-page payroll PDF/download/print/share text, cancelled delete, 320/390px view/form bounds, every original employee/salary/canteen/Attendance record retained, no JS errors; print/WhatsApp navigation stubbed, never delivery |
@@ -153,26 +154,26 @@ cp ../*.html ../.cache/public-preview/
 # python3 -m http.server 8000 --bind 0.0.0.0 --directory ../.cache/public-preview
 HISAAB_URL=http://127.0.0.1:8000/hisaab_v3.html npm run test:attendance:browser
 # Exact release and screenshots:
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html HISAAB_SCREENSHOTS=1 npm run test:stock:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html HISAAB_SCREENSHOTS=1 npm run test:stock:import:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html HISAAB_SCREENSHOTS=1 npm run test:stock:link:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html npm run test:stock:message:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html npm run test:stock:easy:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html npm run test:stock:combo:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html npm run test:stock:match:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html npm run test:stock:units:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html npm run test:stock:receipt:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html npm run test:stock:pdf:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html npm run test:stock:smart:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html npm run test:stock:sale:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html npm run test:stock:suggestions:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html npm run test:stock:bulk:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html HISAAB_SCREENSHOTS=1 npm run test:attendance:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html HISAAB_SCREENSHOTS=1 npm run test:employees:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html HISAAB_SCREENSHOTS=1 npm run test:canteen:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html HISAAB_SCREENSHOTS=1 npm run test:logo:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html HISAAB_SCREENSHOTS=1 npm run test:canteen:pdf:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.46.html HISAAB_SCREENSHOTS=1 npm run test:canteen:filters:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:stock:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:stock:import:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:stock:link:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:message:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:easy:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:combo:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:match:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:units:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:receipt:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:pdf:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:smart:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:sale:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:suggestions:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:bulk:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:attendance:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:employees:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:canteen:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:logo:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:canteen:pdf:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:canteen:filters:browser
 ```
 
 `127.0.0.1` here is only the **local test runner**, never a browser-facing app API.
@@ -197,10 +198,17 @@ checks page bounds, row-rule/logo collisions, common role blocks, exact saved ID
 ```bash
 # Optional Python environment (not an application dependency): pip install pymupdf
 python3 tests/stock-combo-pdfs.py .cache/stock-combo-native .cache/stock-easy-native \
-  --version 3.46 --render .cache/stock-pdf-inspection
+  --version 3.48 --render .cache/stock-pdf-inspection
 ```
 
-### Current v3.46 evidence
+### Current v3.48 evidence
+
+**Offline `npm test` PASS: all 26 suites** on the v3.48 canonical build. The run includes 316 Attendance checks, all 10 seasonal-animation checks, and the loader suite. Synthetic localStorage-quota coverage confirms an Attendance edit saves with an Attendance-only checkpoint when a full-business copy would exceed the test cap; recovery is Attendance-scoped, while download remains a complete JSON backup. The suites use synthetic data/mocked cloud; no customer Supabase call or write was made.
+
+- Deterministic build from immutable v3.47 (`Hisaab-Pro-v3.47.html`, SHA256 `a29470e45c5eda6ef740f818fc280768e128a1e858e259603fd21428e90a6b5b`): v3.48 is **1,520,176 bytes**, SHA256 **`87520f7dbe39654cac50ea93c4679ddb60adb14c2b47b5b6e6d14aff214f8601`**. The builder writes identical canonical and release HTML; eight counted safety/version hooks reverse every v3.47 byte. Scoped-copy merge/download and quota-injected regression tests pass.
+- `scripts/build-attendance-recovery-v3.48.py`, the release, Attendance suite, seasonal suite, loader suite and full offline suite pass. This validates synthetic browser-storage behavior, not the user's exact device data or a physical-phone/Safari environment.
+
+### Historical v3.46 evidence (retained; not v3.48 certification)
 
 **Offline `npm test` PASS: all 26 suites** with `HISAAB_HTML` pinned to the exact `Hisaab-Pro-v3.46.html` release. The expanded focused seasonal suite passes all 10 checks, including all 37 effect previews, simulated 10-second scheduling and non-repeating automatic rotation, minute-to-second settings migration, accessibility behavior, actual-backup isolation, and the exact v3.45 byte reversal. Full local-only output is ignored at `.cache/v3.46-offline.log`. Tests use synthetic app data and mocked cloud; no Supabase call/write or weather/location request was made.
 
@@ -208,7 +216,7 @@ python3 tests/stock-combo-pdfs.py .cache/stock-combo-native .cache/stock-easy-na
 - Seasonal module, all test JavaScript and the generated inline application pass `node --check`; the Python builder compiles, loader/focused/full offline tests pass, and `git diff --check` is clean.
 - The 25 additional effects are automatically festival/season-aware, avoid the most recent effects and remain opt-in. Settings/history are browser-local only, outside Store/business JSON, actual JSON backup, accounts and Supabase sync. Reduced-motion and hidden-tab safeguards continue to pause both previews/rotation. Live weather, coordinates and geolocation remain absent; no external weather requests.
 
-### Historical v3.45 evidence (retained; not v3.46 certification)
+### Historical v3.45 evidence (retained; not current v3.48 certification)
 
 **Offline `npm test` PASS: all 26 suites**, including the 8-check v3.45 seasonal/festival suite. This was the full v3.45 run at the time; its final summary was `✅ STOCK BULK PASTE: 131 checks pass`. The local-only log was `.cache/v3.45-offline.log`. Tests used synthetic data and mocked storage/cloud; no Supabase call/write or external weather request was made.
 
@@ -218,11 +226,11 @@ python3 tests/stock-combo-pdfs.py .cache/stock-combo-native .cache/stock-easy-na
 - **Weather licensing decision:** the free Open-Meteo API is restricted to non-commercial use in its [terms](https://open-meteo.com/en/terms); API data also require nearby credit and a licence link under [CC BY 4.0](https://open-meteo.com/en/licence). Because Hisaab Pro is used for business workflows and no paid plan/server-side licensed proxy was configured, v3.45 deliberately removes the live endpoint, weather checkbox, coordinates and all location/weather requests. No Open-Meteo data are fetched or displayed, so this build does not rely on that free licence or present a misleading attribution. Any future live-weather provider must be licensed for this deployment and credited next to its displayed data.
 - Animation enablement defaults off. Only `hisaabPro.animations.v1` and `hisaabPro.animationHistory.v1` in browser-local storage change; business Store, account, backup JSON and Supabase dirty state remain byte-for-byte unaffected. Manual preview and seasons/festival effects remain available.
 
-Historical v3.44 and v3.45 run logs below record certification at those releases; the current `npm test` now intentionally requires v3.46 and includes expanded seasonal-animation checks.
+Historical v3.44–v3.46 run logs below record certification at those releases; the current `npm test` now intentionally requires v3.48 and includes v3.47's 38-choice seasonal-animation suite.
 
-### Historical v3.44 evidence (retained; not v3.46 certification)
+### Historical v3.44 evidence (retained; not current v3.48 certification)
 
-**2,403 offline checks /25 suites PASS**, recorded against the final v3.44 release at that time. The command below is historical—the current package suite is pinned to v3.46 and includes the seasonal suite:
+**2,403 offline checks /25 suites PASS**, recorded against the final v3.44 release at that time. The command below is historical—the current package suite is pinned to v3.48 and includes the seasonal suite:
 `HISAAB_HTML="$PWD/Hisaab-Pro-v3.44.html" npm test --prefix tests` exit0
 (1,418 seconds with concurrent native QA in the sandbox). Retained 2,272 checks +
 **131 intelligent Smart / Bulk Paste checks**, including 18 flexible input formats,
