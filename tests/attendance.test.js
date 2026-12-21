@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const { withoutLogoWriter } = require("./logo-compat");
 const { withoutStock } = require("./stock-compat");
 const { withoutAttendanceRecovery, hooks: attendanceRecoveryHooks } = require("./attendance-recovery-v3.48-compat");
+const { withoutCloudRecovery, hooks: cloudRecoveryHooks } = require("./cloud-recovery-v3.49-compat");
 const fs = require("node:fs"), path = require("node:path");
 const { JSDOM, VirtualConsole } = require("jsdom");
 const html = fs.readFileSync(process.env.HISAAB_HTML || path.join(__dirname, "..", "hisaab_v3.html"), "utf8");
@@ -119,7 +120,7 @@ function assertPdf(pdf) {
 }
 (async () => {
   console.log("\n▸ Attendance schema, managers and safe compatibility");
-  await test("v3.48 attendance-safety patch reverses exactly to immutable v3.47", () => { const prior = fs.readFileSync(path.join(__dirname, "..", "Hisaab-Pro-v3.47.html"), "utf8"); assert.equal(attendanceRecoveryHooks.length, 8); assert.equal(withoutAttendanceRecovery(html), prior); });
+  await test("v3.49 cloud-recovery then v3.48 attendance patches reverse exactly to immutable v3.47", () => { const prior = fs.readFileSync(path.join(__dirname, "..", "Hisaab-Pro-v3.47.html"), "utf8"); assert.equal(cloudRecoveryHooks.length, 17); assert.equal(attendanceRecoveryHooks.length, 8); assert.equal(withoutAttendanceRecovery(withoutCloudRecovery(html)), prior); });
   await test("old salary/canteen data boots byte-for-byte unchanged with empty attendance", () => { assert.ok(A); assert.equal(A.data().managers.length, 0); assert.equal(A.data().records.length, 0); salaryUnchanged(); });
   await test("no demo managers or fabricated attendance are loaded", () => { const fresh = boot(null).Hisaab; assert.equal(fresh.attendance.data().managers.length, 0); assert.equal(fresh.attendance.data().records.length, 0); });
   await test("Attendance edits save with a compact checkpoint even when full-business duplication exceeds local-storage quota", () => {
@@ -151,7 +152,7 @@ function assertPdf(pdf) {
     assert.deepEqual(JSON.parse(JSON.stringify(d.Hisaab.Store.data.workers)), otherModules.workers);
     assert.deepEqual(JSON.parse(JSON.stringify(d.Hisaab.Store.data.records)), otherModules.records);
     assert.deepEqual(JSON.parse(JSON.stringify(d.Hisaab.Store.data.canteen)), otherModules.canteen);
-    recovery.download(saved.id);const download = d.__qaDownloads.at(-1);assert.ok(download.name.startsWith("hisaab-attendance-safety-copy-"));
+    await recovery.download(saved.id);const download = d.__qaDownloads.at(-1);assert.ok(download.name.startsWith("hisaab-attendance-safety-copy-"));
     const exported = JSON.parse(await new Promise((resolve, reject) => { const reader = new d.FileReader();reader.onload = () => resolve(reader.result);reader.onerror = () => reject(reader.error);reader.readAsText(download.blob); }));
     assert.deepEqual(exported.workers, otherModules.workers);assert.deepEqual(exported.records, otherModules.records);assert.deepEqual(exported.canteen, otherModules.canteen);
     assert.equal(exported.attendance.records[0].id, record.id);assert.ok(Array.isArray(exported.workers) && Array.isArray(exported.records), "download can be imported as a complete app backup");
@@ -586,7 +587,7 @@ function assertPdf(pdf) {
     try{w.Date.now=()=>++tick;m=manager();mark(m,{mode:'time',checkIn:'10:32',checkOut:'13:33',outNextDay:true,note:'Original note retained'});}finally{w.Date.now=fixtureClock;}
     const payload=copy(S.data),old=boot(payload,fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.25.html'),'utf8')),OA=old.Hisaab.attendance;
     const now=w.Date.now,oldNow=old.Date.now;w.Date.now=old.Date.now=()=>1794657600000;
-    try{const current=A.report(m.id,'2026-11-01','2026-11-30','all'),previous=OA.report(m.id,'2026-11-01','2026-11-30','all'),newZip=parseZip(A.xlsxBytes(current)),oldZip=parseZip(OA.xlsxBytes(previous));for(let i=1;i<=4;i++)assert.equal(newZip['xl/worksheets/sheet'+i+'.xml'],oldZip['xl/worksheets/sheet'+i+'.xml']);assert.equal(A.pdfString(current).replaceAll('Hisaab v3.48','Hisaab v3.25'),OA.pdfString(previous));}finally{w.Date.now=now;old.Date.now=oldNow;}
+    try{const current=A.report(m.id,'2026-11-01','2026-11-30','all'),previous=OA.report(m.id,'2026-11-01','2026-11-30','all'),newZip=parseZip(A.xlsxBytes(current)),oldZip=parseZip(OA.xlsxBytes(previous));for(let i=1;i<=4;i++)assert.equal(newZip['xl/worksheets/sheet'+i+'.xml'],oldZip['xl/worksheets/sheet'+i+'.xml']);assert.equal(A.pdfString(current).replaceAll('Hisaab v3.49','Hisaab v3.25'),OA.pdfString(previous));}finally{w.Date.now=now;old.Date.now=oldNow;}
     assert.deepEqual(copy(S.data),payload);salaryUnchanged();
   });
   await test('paper-register headers and comments remain literal text with no workbook formulas, macros or external links',()=>{

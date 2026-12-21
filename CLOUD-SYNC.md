@@ -1,4 +1,12 @@
-# HISAAB v3.40 — safe login, device sync aur recovery
+# HISAAB v3.49 — safe login, device sync aur recovery
+
+## v3.49: pre-write recovery fallback (same Supabase schema)
+
+Cloud writes still require a durable snapshot of the remote payload before overwriting it. The app first uses the existing account-scoped local recovery store. If that `localStorage` write fails, it tries a single IndexedDB transaction in the same browser and counts the backup only after the transaction commits. Existing recovery copies are migrated only after that commit; the old key is removed only if it has not changed in another tab. The recovery screen can list, download, and merge IndexedDB copies, scoped to the same Supabase project/user. Attendance-only copies are never treated as full salary/Canteen/Stock snapshots.
+
+If both storage paths fail, the cloud update is blocked, the local canonical JSON remains authoritative, and the app reports both the local and fallback errors so quota, permission, or browser-storage failures are distinguishable. IndexedDB recovery is device/browser-local (not a second cloud backup); export a JSON backup regularly. No Supabase credentials, table, schema, or customer-account data are changed by this fix.
+
+`tests/cloud.test.js` uses an in-memory RLS/CAS-compatible mock and fake IndexedDB to cover quota fallback, account isolation, download, fail-closed behavior, and a local edit during the async checkpoint. This is not a live Supabase/device diagnosis; the original screenshot proves the pre-write checkpoint failed, but does not by itself prove the exact storage exception.
 
 v3.17’s data-safety protocol remains in place. v3.19 extends the same protection
 to the integrated manager Attendance tab; no new Supabase table/project is needed.
@@ -351,7 +359,7 @@ Settings → **Data safety copies** me is browser/account ki available copies de
 - **Missing data jodo**: current data me missing rows jodta hai; existing matching conflicting values ke liye current side ko rakhta hai. Matching salary me missing advances/deductions bhi jud sakti hain—totals verify karein.
 - Current data export aur purane JSON ka **Restore** bhi available hai. Restore ek replacement operation hai; pehle current JSON lein, phir cloud conflict/status check karein.
 
-v3.17 local delete/restore/import, cloud adoption/write aur conflict resolution se pehle safety copies banata hai. **Maximum 3 distinct copies per account/browser**, space kam ho to purani copies kam ho sakti hain. Attendance edits now use a compact Attendance-only checkpoint so unrelated photos/business modules need not be duplicated; it merges Attendance only. Downloading that scoped copy still produces a complete valid JSON file containing current other modules plus the captured Attendance snapshot. Full storage par required safety copy save nahi hui to overwrite rukta hai. Repeated bill-photo strings losslessly deduplicate hoti hain; storage unlimited nahi hai.
+v3.17 local delete/restore/import, cloud adoption/write aur conflict resolution se pehle safety copies banata hai. **Maximum 3 distinct copies per account/browser**, space kam ho to purani copies kam ho sakti hain. Attendance edits now use a compact Attendance-only checkpoint so unrelated photos/business modules need not be duplicated; it merges Attendance only. Downloading that scoped copy still produces a complete valid JSON file containing current other modules plus the captured Attendance snapshot. Agar localStorage aur IndexedDB dono me required full safety copy save na ho, to overwrite rukta hai. Repeated bill-photo strings losslessly deduplicate hoti hain; browser storage finite hai.
 
 **Ye copies v3.17 use karne ke baad se banti hain.** Agar purane bug ne har device/cloud ko pehle hi overwrite kar diya, aur koi surviving device, JSON, safety copy ya provider/database backup nahi hai, to app purana data invent/recover nahi kar sakti. Surviving device ko clear mat karein; pehle backup lein. Is release me kisi real customer Supabase project ka data inspect/restore nahi kiya gaya.
 
@@ -403,11 +411,13 @@ No salary/canteen schema reset, existing data-key change, PDF/font/template/What
   **maximum 3 distinct copies** and finite browser storage. History keeps the most
   recent **2,000 actions**; neither is an external or tamper-proof backup.
 
-`cloud.test.js` now has **99 checks**, including 23 Attendance merge/race/recovery
-scenarios; `attendance.test.js` adds 170 calculation/UI/storage/export checks (including 12-hour round-trips).
-Real Chromium form/reload/download QA is separate. Tests use disposable fixtures
-and a deterministic mock backend, **not** customer Supabase credentials/live RLS
-or physical phones. See [tests](tests/README.md).
+`cloud.test.js` currently passes **131 checks**, including account-scoped recovery,
+IndexedDB fallback, fail-closed backup behavior, in-flight edit guards and Attendance
+sync; `attendance.test.js` passes 316 calculation/UI/storage/export checks (including
+12-hour round-trips). The broader v3.49 `npm test` suite passes all 26 offline suites.
+Real Chromium form/reload/download QA is separate. Tests use disposable fixtures,
+fake IndexedDB and a deterministic mock backend, **not** customer Supabase credentials,
+live RLS or physical phones. See [tests](tests/README.md).
 
 ## Supabase setup (sirf pehli baar / permissions error par)
 

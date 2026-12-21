@@ -1,6 +1,6 @@
 # Hisaab Pro — tests (developer only)
 
-Ye folder **app ke liye zaroori nahi**. `hisaab_v3.html` / `Hisaab-Pro-v3.48.html` akeli file me chalti hai —
+Ye folder **app ke liye zaroori nahi**. `hisaab_v3.html` / `Hisaab-Pro-v3.49.html` akeli file me chalti hai —
 kisi install ki zaroorat nahi. Ye tests sirf tab chalao jab code me change kiya ho aur check karna ho
 ki opt-in animations, **Stock**, **Attendance**, **Canteen**, salary, PDF, loader aur **cross-device cloud sync** toot to nahi gaye.
 Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`](../CANTEEN-REPORTS.md) · [`ATTENDANCE.md`](../ATTENDANCE.md).
@@ -9,9 +9,9 @@ Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`
 
 ```bash
 cd tests
-npm ci               # lockfile se jsdom install hota hai
+npm ci               # lockfile se jsdom + fake-indexeddb install hote hain
 npm test             # all current offline suites, including seasonal-animation first
-node canteen.test.js ../Hisaab-Pro-v3.48.html   # kisi aur file par chalana ho
+node canteen.test.js ../Hisaab-Pro-v3.49.html   # kisi aur file par chalana ho
 node stock.test.js      # 129 derived inventory/CRUD/audit/forms/import/recovery checks
 node stock-cloud.test.js # 36 CAS/RLS/conflict/offline/adversarial/photo safety checks
 npm run test:stock       # both original Stock targeted suites
@@ -35,7 +35,7 @@ python3 ../scripts/build-attendance-recovery-v3.48.py # deterministic v3.48 buil
 npm run test:seasonal-animation # 38 choices, 10-second rotation, opt-in/local-only, exact v3.46 reversal
 node loader.test.js  # sirf index.html loader ke tests
 node pdf.test.js     # fonts + bottom geometry + multi-page
-node cloud.test.js   # fake backend + independent browser stores, 126 sync checks
+node cloud.test.js   # fake backend + independent browser stores, 131 sync checks
 node attendance.test.js # calculation, forms, scoped recovery, exports: 316 checks
 node employees.test.js  # 33 whole-panel labels + legacy data/exports/CRUD checks
 node canteen-lines.test.js # 51 original-line, report/data-safety checks
@@ -45,17 +45,18 @@ node canteen-filters.test.js --artifacts ../.cache/canteen-filters-qa # actual s
 node canteen-pdf.test.js --artifacts ../.cache/canteen-pdf-qa # optional actual PDFs
 node company-logo.test.js  # 63 upload/persistence/all-PDF/header/data-safety checks
 node canteen-lines.test.js --artifacts ../.cache/canteen-lines-qa # optional real PDFs
-HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.48.html)" npm test  # exact release, all current checks
+HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.49.html)" npm test  # exact release, all current checks
 node attendance.test.js --artifacts ../.cache/attendance-qa # real fixture PDF + .xlsx
 node pdf.test.js --artifacts ../.cache/pdf-qa # optional local sample PDFs
 ```
 
-Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. The exact v3.48 release must be selected with `HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.48.html)"` when running the full suite.
+Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. Select the exact v3.49 release with `HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.49.html)"` when running the full suite.
 
 ## Kya-kya test hota hai
 
 | Area | Checks |
 |---|---|
+| Cloud safety-copy fallback (v3.49; included in the 131 cloud checks) | A failed localStorage checkpoint tries a committed account-scoped IndexedDB backup before remote overwrite; download, account isolation, fail-closed behavior, edits during async checkpoint, and Attendance-only scope are tested with fake IndexedDB; 17 exact hooks reverse to immutable v3.48 |
 | Seasonal & festival animations (v3.47; 10 checks) | All 38 effects preview on one canvas, including the snowdrift / Hide snow control; automatic 10-second rotation, opt-in/device-local settings, migration/accessibility/calendar checks, no weather/location requests; compatibility reversal preserves the immutable v3.46 base |
 | Attendance recovery/storage (v3.48; 3 added checks) | Under a synthetic localStorage cap, saves an Attendance edit with a compact pre-edit Attendance-only checkpoint where full-business duplication cannot fit; scoped recovery merges Attendance without replacing other modules; downloaded scoped copy is a complete importable JSON backup; eight exact hooks reverse to immutable v3.47 |
 | Intelligent Smart / Bulk Paste (v3.44), 131 | dedicated incoming-only real paste, blank common actual date/unit (missing-only), flexible headed/headerless/quoted/Unicode columns and safe whitelisted field/cell repairs; saved-product additive stock, all-new-name look-ahead / pairwise fuzzy grouping / future sibling / unit / variant / initials / nontransitive guards; exact integer balance reports beyond per-entry limits; full500-character provenance boundary / oversized original and4,000-character correction quarantine / unchanged safe subsets / creator-snapshot and matching receipt-audit opening proof; same-combo inline row correction / original facts / saved-row immunity / replay / history / checkpoint / atomic rollback / account / cancellation / escaping / mock CAS safeguards; four hooks + four hashed modules restore EVERY immutable v3.43 byte |
@@ -154,26 +155,26 @@ cp ../*.html ../.cache/public-preview/
 # python3 -m http.server 8000 --bind 0.0.0.0 --directory ../.cache/public-preview
 HISAAB_URL=http://127.0.0.1:8000/hisaab_v3.html npm run test:attendance:browser
 # Exact release and screenshots:
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:stock:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:stock:import:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:stock:link:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:message:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:easy:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:combo:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:match:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:units:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:receipt:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:pdf:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:smart:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:sale:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:suggestions:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html npm run test:stock:bulk:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:attendance:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:employees:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:canteen:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:logo:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:canteen:pdf:browser
-HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.48.html HISAAB_SCREENSHOTS=1 npm run test:canteen:filters:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html HISAAB_SCREENSHOTS=1 npm run test:stock:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html HISAAB_SCREENSHOTS=1 npm run test:stock:import:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html HISAAB_SCREENSHOTS=1 npm run test:stock:link:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html npm run test:stock:message:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html npm run test:stock:easy:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html npm run test:stock:combo:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html npm run test:stock:match:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html npm run test:stock:units:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html npm run test:stock:receipt:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html npm run test:stock:pdf:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html npm run test:stock:smart:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html npm run test:stock:sale:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html npm run test:stock:suggestions:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html npm run test:stock:bulk:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html HISAAB_SCREENSHOTS=1 npm run test:attendance:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html HISAAB_SCREENSHOTS=1 npm run test:employees:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html HISAAB_SCREENSHOTS=1 npm run test:canteen:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html HISAAB_SCREENSHOTS=1 npm run test:logo:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html HISAAB_SCREENSHOTS=1 npm run test:canteen:pdf:browser
+HISAAB_URL=http://127.0.0.1:8000/Hisaab-Pro-v3.49.html HISAAB_SCREENSHOTS=1 npm run test:canteen:filters:browser
 ```
 
 `127.0.0.1` here is only the **local test runner**, never a browser-facing app API.
@@ -201,14 +202,21 @@ python3 tests/stock-combo-pdfs.py .cache/stock-combo-native .cache/stock-easy-na
   --version 3.48 --render .cache/stock-pdf-inspection
 ```
 
-### Current v3.48 evidence
+### Current v3.49 evidence
+
+**Offline `npm test` PASS: all 26 suites** on the exact v3.49 canonical build (`HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.49.html)"`). The run includes 131 cloud checks, 316 Attendance checks, all 10 seasonal-animation checks, and the loader suite. The added cloud regressions verify account-scoped IndexedDB fallback after localStorage checkpoint failure, durable-backup gating before remote writes, recovery download, fail-closed fallback errors, local edits during the asynchronous checkpoint, and Attendance-only backup scope. All cloud behavior uses fake IndexedDB and a mocked Supabase-compatible backend; no customer Supabase account was accessed.
+
+- Deterministic v3.49 build from immutable v3.48 (`Hisaab-Pro-v3.48.html`, SHA256 `87520f7dbe39654cac50ea93c4679ddb60adb14c2b47b5b6e6d14aff214f8601`): v3.49 is **1,532,137 bytes**, SHA256 **`4ae72c6d0663e1bbff182b190756c2092ed5aa8ccd055d00441f776d4dde7a5d`**. The builder writes identical canonical and release HTML; 17 counted recovery/version hooks reverse every v3.48 byte. The offline recovery fallback does not change Supabase schema or data.
+- `scripts/build-cloud-recovery-v3.49.py`, the release, cloud/Attendance suites, loader suite and all 26 offline suites pass. These synthetic tests do not identify the exact storage exception on the user's device and are not physical-phone/Safari or live-account certification.
+
+### Historical v3.48 evidence
 
 **Offline `npm test` PASS: all 26 suites** on the v3.48 canonical build. The run includes 316 Attendance checks, all 10 seasonal-animation checks, and the loader suite. Synthetic localStorage-quota coverage confirms an Attendance edit saves with an Attendance-only checkpoint when a full-business copy would exceed the test cap; recovery is Attendance-scoped, while download remains a complete JSON backup. The suites use synthetic data/mocked cloud; no customer Supabase call or write was made.
 
 - Deterministic build from immutable v3.47 (`Hisaab-Pro-v3.47.html`, SHA256 `a29470e45c5eda6ef740f818fc280768e128a1e858e259603fd21428e90a6b5b`): v3.48 is **1,520,176 bytes**, SHA256 **`87520f7dbe39654cac50ea93c4679ddb60adb14c2b47b5b6e6d14aff214f8601`**. The builder writes identical canonical and release HTML; eight counted safety/version hooks reverse every v3.47 byte. Scoped-copy merge/download and quota-injected regression tests pass.
 - `scripts/build-attendance-recovery-v3.48.py`, the release, Attendance suite, seasonal suite, loader suite and full offline suite pass. This validates synthetic browser-storage behavior, not the user's exact device data or a physical-phone/Safari environment.
 
-### Historical v3.46 evidence (retained; not v3.48 certification)
+### Historical v3.46 evidence (retained; not current v3.49 certification)
 
 **Offline `npm test` PASS: all 26 suites** with `HISAAB_HTML` pinned to the exact `Hisaab-Pro-v3.46.html` release. The expanded focused seasonal suite passes all 10 checks, including all 37 effect previews, simulated 10-second scheduling and non-repeating automatic rotation, minute-to-second settings migration, accessibility behavior, actual-backup isolation, and the exact v3.45 byte reversal. Full local-only output is ignored at `.cache/v3.46-offline.log`. Tests use synthetic app data and mocked cloud; no Supabase call/write or weather/location request was made.
 
@@ -216,7 +224,7 @@ python3 tests/stock-combo-pdfs.py .cache/stock-combo-native .cache/stock-easy-na
 - Seasonal module, all test JavaScript and the generated inline application pass `node --check`; the Python builder compiles, loader/focused/full offline tests pass, and `git diff --check` is clean.
 - The 25 additional effects are automatically festival/season-aware, avoid the most recent effects and remain opt-in. Settings/history are browser-local only, outside Store/business JSON, actual JSON backup, accounts and Supabase sync. Reduced-motion and hidden-tab safeguards continue to pause both previews/rotation. Live weather, coordinates and geolocation remain absent; no external weather requests.
 
-### Historical v3.45 evidence (retained; not current v3.48 certification)
+### Historical v3.45 evidence (retained; not current v3.49 certification)
 
 **Offline `npm test` PASS: all 26 suites**, including the 8-check v3.45 seasonal/festival suite. This was the full v3.45 run at the time; its final summary was `✅ STOCK BULK PASTE: 131 checks pass`. The local-only log was `.cache/v3.45-offline.log`. Tests used synthetic data and mocked storage/cloud; no Supabase call/write or external weather request was made.
 
@@ -226,11 +234,11 @@ python3 tests/stock-combo-pdfs.py .cache/stock-combo-native .cache/stock-easy-na
 - **Weather licensing decision:** the free Open-Meteo API is restricted to non-commercial use in its [terms](https://open-meteo.com/en/terms); API data also require nearby credit and a licence link under [CC BY 4.0](https://open-meteo.com/en/licence). Because Hisaab Pro is used for business workflows and no paid plan/server-side licensed proxy was configured, v3.45 deliberately removes the live endpoint, weather checkbox, coordinates and all location/weather requests. No Open-Meteo data are fetched or displayed, so this build does not rely on that free licence or present a misleading attribution. Any future live-weather provider must be licensed for this deployment and credited next to its displayed data.
 - Animation enablement defaults off. Only `hisaabPro.animations.v1` and `hisaabPro.animationHistory.v1` in browser-local storage change; business Store, account, backup JSON and Supabase dirty state remain byte-for-byte unaffected. Manual preview and seasons/festival effects remain available.
 
-Historical v3.44–v3.46 run logs below record certification at those releases; the current `npm test` now intentionally requires v3.48 and includes v3.47's 38-choice seasonal-animation suite.
+Historical v3.44–v3.46 run logs below record certification at those releases; the current `npm test` now intentionally requires v3.49 and includes v3.47's 38-choice seasonal-animation suite.
 
-### Historical v3.44 evidence (retained; not current v3.48 certification)
+### Historical v3.44 evidence (retained; not current v3.49 certification)
 
-**2,403 offline checks /25 suites PASS**, recorded against the final v3.44 release at that time. The command below is historical—the current package suite is pinned to v3.48 and includes the seasonal suite:
+**2,403 offline checks /25 suites PASS**, recorded against the final v3.44 release at that time. The command below is historical—the current package suite is pinned to v3.49 and includes the seasonal suite:
 `HISAAB_HTML="$PWD/Hisaab-Pro-v3.44.html" npm test --prefix tests` exit0
 (1,418 seconds with concurrent native QA in the sandbox). Retained 2,272 checks +
 **131 intelligent Smart / Bulk Paste checks**, including 18 flexible input formats,

@@ -4,10 +4,12 @@ const {assert,fs,path,html,KEY,devices,wait,boot}=Q;
 const {createHash}=require('node:crypto');
 const animationCompat=require('./seasonal-animation-v3.47-compat');
 const {hooks,modules}=animationCompat;
-const withoutSeasonalAnimations=source=>animationCompat.withoutSeasonalAnimations(require('./attendance-recovery-v3.48-compat').withoutAttendanceRecovery(source));
+const {withoutCloudRecovery}=require('./cloud-recovery-v3.49-compat');
+const {withoutAttendanceRecovery}=require('./attendance-recovery-v3.48-compat');
+const withoutSeasonalAnimations=source=>animationCompat.withoutSeasonalAnimations(withoutAttendanceRecovery(withoutCloudRecovery(source)));
 const BASE_SHA='1a873d6c84087edc2af038efcd60ddf2828e391d0e7bbe848ad3b14343cc10ba';
 const BASE=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.46.html'),'utf8');
-const RELEASE=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.48.html'),'utf8');
+const RELEASE=fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.49.html'),'utf8');
 const CACHE='hisaabPro.animations.v1',HISTORY='hisaabPro.animationHistory.v1';
 let passed=0,failed=0;
 function testCanvas(){
@@ -42,7 +44,7 @@ const date=(w,iso)=>{const [y,m,d]=iso.split('-').map(Number);return new w.Date(
 async function run(label,fn){const at=devices.length;try{await fn();passed++;console.log('  ✅ '+label);}catch(error){failed++;console.error('  ❌ '+label+'\n'+error.stack);}finally{devices.splice(at).forEach(d=>{try{d.closeAnimation?d.closeAnimation():d.close();}catch(e){}});}}
 
 (async()=>{
-  console.log('\n▸ Seasonal & festival animation layer v3.47 on current v3.48 — opt-in, device-local, one overlay');
+  console.log('\n▸ Seasonal & festival animation layer v3.47 on current v3.49 — opt-in, device-local, one overlay');
   await run('two counted version hooks + two hashed modules reverse every immutable v3.46 byte; archive unchanged',()=>{
     assert.equal(hooks.length,2);assert.equal(modules.length,2);
     assert.equal(createHash('sha256').update(BASE).digest('hex'),BASE_SHA);
