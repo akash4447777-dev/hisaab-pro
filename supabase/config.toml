@@ -1,0 +1,5 @@
+[functions.hisaab-drive]
+verify_jwt = true
+
+[functions.hisaab-drive-callback]
+verify_jwt = false
