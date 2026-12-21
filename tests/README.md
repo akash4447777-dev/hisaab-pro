@@ -1,16 +1,17 @@
 # Hisaab Pro — tests (developer only)
 
-Ye folder **app ke liye zaroori nahi**. `hisaab_v3.html` / `Hisaab-Pro-v3.49.html` akeli file me chalti hai —
-kisi install ki zaroorat nahi. Ye tests sirf tab chalao jab code me change kiya ho aur check karna ho
-ki opt-in animations, **Stock**, **Attendance**, **Canteen**, salary, PDF, loader aur **cross-device cloud sync** toot to nahi gaye.
-Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`](../CANTEEN-REPORTS.md) · [`ATTENDANCE.md`](../ATTENDANCE.md).
+Ye folder **app ke liye zaroori nahi**. `hisaab_v3.html` / versioned HTML file akeli chalti hai —
+kisi install ki zaroorat nahi. v3.50 Drive mirror filhaal **local prototype** hai: koi OAuth, Google Drive ya production Supabase operation test nahi hua. `npm test` historical app suites ko immutable v3.49 baseline par chalata hai, phir alag v3.50 Drive-helper/browser tests chalata hai; isse purane financial/attendance assertions v3.50 UI se mix nahi hote.
+Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`](../CANTEEN-REPORTS.md) · [`ATTENDANCE.md`](../ATTENDANCE.md) · [`GOOGLE-DRIVE-MIRROR.md`](../GOOGLE-DRIVE-MIRROR.md).
 
 ## Chalane ka tarika
 
 ```bash
 cd tests
 npm ci               # lockfile se jsdom + fake-indexeddb install hote hain
-npm test             # all current offline suites, including seasonal-animation first
+npm test             # v3.49 regression suites + current v3.50 Drive prototype tests
+npm run test:drive-mirror # sirf v3.50 crypto/origin/browser coordinator suite
+HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.49.html)" npm test # explicit historical regression baseline
 node canteen.test.js ../Hisaab-Pro-v3.49.html   # kisi aur file par chalana ho
 node stock.test.js      # 129 derived inventory/CRUD/audit/forms/import/recovery checks
 node stock-cloud.test.js # 36 CAS/RLS/conflict/offline/adversarial/photo safety checks
@@ -45,17 +46,17 @@ node canteen-filters.test.js --artifacts ../.cache/canteen-filters-qa # actual s
 node canteen-pdf.test.js --artifacts ../.cache/canteen-pdf-qa # optional actual PDFs
 node company-logo.test.js  # 63 upload/persistence/all-PDF/header/data-safety checks
 node canteen-lines.test.js --artifacts ../.cache/canteen-lines-qa # optional real PDFs
-HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.49.html)" npm test  # exact release, all current checks
 node attendance.test.js --artifacts ../.cache/attendance-qa # real fixture PDF + .xlsx
 node pdf.test.js --artifacts ../.cache/pdf-qa # optional local sample PDFs
 ```
 
-Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. Select the exact v3.49 release with `HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.49.html)"` when running the full suite.
+Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. Runner default se har legacy regression ko exact immutable v3.49 par chalata hai; v3.50 ke Drive tests canonical `hisaab_v3.html`, exact reverse-compatibility chain aur mock browser coordinator check karte hain. Is suite me Google OAuth, real Supabase migration/deployment, Google Drive writes ya data-coverage beyond the documented payload are **not** tested.
 
 ## Kya-kya test hota hai
 
 | Area | Checks |
 |---|---|
+| Google Drive mirror prototype (v3.50; local only) | exact 11-hook reverse to immutable v3.49, PKCE/SHA-256, AES-256-GCM token encryption/tamper/wrong-key/hex-key checks, allowlisted OAuth return paths, exact `drive.file` scope, payload sanitization/embedded current image fields, UI coordinator account isolation/status/confirmed-cloud gating/retry-on-concurrent-cloud-update/per-account unlink, public callback/JWT/RLS static guards. No OAuth provider, Edge Function runtime, migration apply, Drive API, deployment, or complete future-file coverage is exercised. |
 | Cloud safety-copy fallback (v3.49; included in the 131 cloud checks) | A failed localStorage checkpoint tries a committed account-scoped IndexedDB backup before remote overwrite; download, account isolation, fail-closed behavior, edits during async checkpoint, and Attendance-only scope are tested with fake IndexedDB; 17 exact hooks reverse to immutable v3.48 |
 | Seasonal & festival animations (v3.47; 10 checks) | All 38 effects preview on one canvas, including the snowdrift / Hide snow control; automatic 10-second rotation, opt-in/device-local settings, migration/accessibility/calendar checks, no weather/location requests; compatibility reversal preserves the immutable v3.46 base |
 | Attendance recovery/storage (v3.48; 3 added checks) | Under a synthetic localStorage cap, saves an Attendance edit with a compact pre-edit Attendance-only checkpoint where full-business duplication cannot fit; scoped recovery merges Attendance without replacing other modules; downloaded scoped copy is a complete importable JSON backup; eight exact hooks reverse to immutable v3.47 |

@@ -50,7 +50,7 @@ async function run(label,fn){const at=devices.length;try{await fn();passed++;con
     assert.equal(createHash('sha256').update(BASE).digest('hex'),BASE_SHA);
     assert.equal(withoutSeasonalAnimations(html),BASE);
     assert.equal(html,RELEASE);
-    assert.equal(createHash('sha256').update(RELEASE).digest('hex'),createHash('sha256').update(fs.readFileSync(path.join(__dirname,'..','hisaab_v3.html'))).digest('hex'));
+    assert.equal(createHash('sha256').update(RELEASE).digest('hex'),createHash('sha256').update(fs.readFileSync(path.join(__dirname,'..','Hisaab-Pro-v3.49.html'))).digest('hex'));
     for(const[start,end,sha]of modules){const a=html.indexOf(start),b=html.indexOf(end,a)+end.length;assert.ok(a>=0&&b>a);assert.equal(createHash('sha256').update(html.slice(a,b+1)).digest('hex'),sha);}
   });
   await run('boot adds no animation canvas/key/API request and controls appear only in existing Settings',()=>{
