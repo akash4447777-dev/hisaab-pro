@@ -931,6 +931,111 @@ select.ct-pm option{font-size:11.5px;font-weight:700}
 @media(prefers-reduced-motion:reduce){.hae-canvas{display:none!important}}
 @media print{.hae-canvas,.hae-hide-snow,.hae-settings{display:none!important}}
 /* v3.47 SEASONAL ANIMATION STYLE END */
+
+/* v3.52 additive interaction motion · no new controls or state logic */
+@keyframes hsa-primary-sheen {
+  from { background-position: 132% 0, 0 0; }
+  to   { background-position: -32% 0, 0 0; }
+}
+@keyframes hsa-toggle-morph {
+  0%   { transform: scale(.93); border-radius: 999px; }
+  62%  { transform: scale(1.055); border-radius: 10px; }
+  100% { transform: scale(1); border-radius: 8px; }
+}
+@keyframes hsa-checkbox-pop {
+  0%   { transform: scale(.78); }
+  58%  { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+@keyframes hsa-search-expand {
+  0%   { transform: scale(.985); }
+  68%  { transform: scale(1.012); }
+  100% { transform: scale(1); }
+}
+@keyframes hsa-menu-origin {
+  0%   { opacity: 0; transform: translateY(-8px) scale(.965); }
+  72%  { opacity: 1; transform: translateY(1px) scale(1.008); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes hsa-modal-spring {
+  0%   { opacity: 0; transform: translateY(12px) scale(.975); }
+  72%  { opacity: 1; transform: translateY(-2px) scale(1.006); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes hsa-toast-pop {
+  0%   { opacity: 0; transform: translate(-50%, 8px) scale(.96); }
+  72%  { opacity: 1; transform: translate(-50%, -1px) scale(1.015); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+/* Elastic press / release and a brief light sweep—only the existing controls. */
+.btn, .iconbtn {
+  transform-origin: center;
+  transition-timing-function: cubic-bezier(.2,.78,.25,1.22);
+}
+@media (hover:hover) {
+  .btn:not(:disabled):hover { transform: translateY(-1px) scale(1.012); }
+  .iconbtn:hover { transform: translateY(-1px) scale(1.045); }
+  .nav button:hover { transform: translateX(2px); }
+  .nav button:hover .ico { transform: scale(1.07) rotate(-4deg); }
+}
+.btn:not(:disabled):active {
+  transform: perspective(260px) translateY(1px) rotateX(-3deg) scale(.965);
+  transition-duration: .075s;
+}
+.btn.danger:not(:disabled):active {
+  box-shadow: 0 0 0 3px color-mix(in srgb,var(--bad) 14%,transparent), var(--shadow-1);
+}
+.iconbtn:active { transform: rotate(7deg) scale(.93); transition-duration: .075s; }
+.btn:disabled, .iconbtn:disabled { animation: none; }
+.btn.primary:hover, .btn.primary:focus-visible {
+  background-image: linear-gradient(110deg,transparent 32%,rgba(255,255,255,.25) 48%,transparent 64%),var(--grad);
+  background-size: 220% 100%,100% 100%;
+  animation: hsa-primary-sheen .72s cubic-bezier(.2,.7,.2,1) both;
+}
+
+/* Existing segmented controls become elastic; selection state/action is untouched. */
+.seg button { transition: color .16s ease,background-color .18s ease,box-shadow .18s ease,transform .22s cubic-bezier(.2,.8,.25,1.25); }
+.seg button.on, .att-tap button.on { animation: hsa-toggle-morph .28s cubic-bezier(.2,.8,.25,1.25) both; }
+.att-tap button { transition: color .16s ease,background-color .18s ease,border-color .18s ease,transform .2s cubic-bezier(.2,.8,.25,1.2); }
+.att-tap button:active { transform: scale(.96); }
+input[type="checkbox"] { transition: transform .15s cubic-bezier(.2,.8,.25,1.2); }
+input[type="checkbox"]:active { transform: scale(.88); }
+input[type="checkbox"]:checked { animation: hsa-checkbox-pop .22s cubic-bezier(.2,.8,.25,1.25); }
+
+/* Search focuses in place: no width or layout reflow. */
+.gsearch:focus-within { animation: hsa-search-expand .25s cubic-bezier(.2,.8,.25,1.18); }
+.gsearch > span:first-child { transform-origin: center; transition: transform .22s cubic-bezier(.2,.8,.25,1.25); }
+.gsearch:focus-within > span:first-child { transform: scale(1.12) rotate(-7deg); }
+
+/* Command palette unfolds from its top edge; modal keeps its centered footprint. */
+.cmdk-box { transform-origin: 50% 0; animation: hsa-menu-origin .27s cubic-bezier(.2,.8,.25,1.2) both; }
+.cmdk-item { transform-origin: left center; transition: background-color .16s ease,color .16s ease,transform .18s cubic-bezier(.2,.8,.25,1.2); }
+.cmdk-item.on, .cmdk-item:hover { transform: translateX(2px); }
+.modal { transform-origin: 50% 82%; animation: hsa-modal-spring .27s cubic-bezier(.2,.8,.25,1.18) both; }
+.toast.show { animation: hsa-toast-pop .24s cubic-bezier(.2,.8,.25,1.2) both; }
+
+/* OS accessibility preference: preserve the exact final state without motion. */
+@media (prefers-reduced-motion: reduce) {
+  .btn, .iconbtn, .nav button, .nav button .ico, .seg button, .att-tap button,
+  .gsearch, .gsearch > span:first-child, input[type="checkbox"], .cmdk-box,
+  .cmdk-item, .modal, .toast.show {
+    animation: none !important;
+    transition: none !important;
+  }
+  .btn:hover, .btn:active, .iconbtn:hover, .iconbtn:active, .nav button:hover,
+  .nav button:hover .ico, .seg button.on, .att-tap button.on,
+  .gsearch:focus-within, .gsearch:focus-within > span:first-child,
+  input[type="checkbox"]:active, input[type="checkbox"]:checked, .cmdk-item.on,
+  .cmdk-item:hover, .cmdk-box, .modal, .toast.show {
+    transform: none !important;
+  }
+  .btn.primary:hover, .btn.primary:focus-visible {
+    background-image: var(--grad);
+    background-size: auto;
+  }
+}
+/* v3.52 additive interaction motion END */
 </style>
 </head>
 <body>
@@ -2058,7 +2163,7 @@ const rRate = (n) => { const x = Math.max(0, num(n)); return x >= 1 ? r2(x) : Ma
 /* rate dikhane ka format: <₹1 ho to 0.075 jaisa khula number, warna moneyS */
 const rateS = (n) => { const x = num(n); if (x > 0 && x < 1) return "₹" + String(Math.round((x + Number.EPSILON) * 10000) / 10000); return moneyS(x); };
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
-const APP_VERSION = "3.50";
+const APP_VERSION = "3.52";
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -2839,11 +2944,13 @@ function viewSettings(){
       '<div class="sub">Sab kuch is browser me private rehta hai · Panel <b>v<span data-ver></span></b></div></div>'+
       '<span class="k-ico">💾</span></div>'+
       '<div class="card-b" style="display:flex;gap:9px;flex-wrap:wrap">'+
-        '<button class="btn" data-act="exportData">⤓ Backup (JSON)</button>'+
+        '<button class="btn primary" data-act="shareBackup">↗ Share / save backup</button>'+
+        '<button class="btn" data-act="exportData">⤓ Download JSON</button>'+
         '<button class="btn" data-act="importData">⤒ Restore</button>'+
         '<button class="btn" data-act="exportCsv">⤓ CSV export</button>'+
         '<button class="btn" data-act="loadSample">▤ Sample data</button>'+
         '<button class="btn danger" data-act="wipeData">🗑 Erase all data</button>'+
+        '<div class="banner info" style="margin:5px 0 0;width:100%"><span>📤</span><div style="font-size:12px">Supported phone par Share sheet khulegi: Google Drive chunein aur Save confirm karein; har Google account ke liye repeat. Share unavailable ho to JSON download karke Drive me manually upload karein. Hisaab me free, no OAuth; Drive storage limits apply. JSON encrypted nahi hai—Drive account secure rakhein. Sirf is browser ka saved Hisaab data (inline photos/logo samet)—separate reports/downloads/device files nahi. Manual snapshot, automatic nahi.</div></div>'+
       '</div></div>'+
 
     cloudSettingsCard()+
@@ -3530,18 +3637,21 @@ function viewSettings(){
       '<div class="sub">Sab kuch is browser me private rehta hai · Panel <b>v<span data-ver></span></b></div></div>'+
       '<span class="k-ico">💾</span></div>'+
       '<div class="card-b" style="display:flex;gap:9px;flex-wrap:wrap">'+
-        '<button class="btn" data-act="exportData">⤓ Backup (JSON)</button>'+
+        '<button class="btn primary" data-act="shareBackup">↗ Share / save backup</button>'+
+        '<button class="btn" data-act="exportData">⤓ Download JSON</button>'+
         '<button class="btn" data-act="importData">⤒ Restore</button>'+
         '<button class="btn" data-act="exportCsv">⤓ CSV export</button>'+
         '<button class="btn" data-act="ctCsv">⤓ Canteen CSV</button>'+
         '<button class="btn" data-act="loadSample">▤ Sample data</button>'+
         '<button class="btn danger" data-act="wipeData">🗑 Erase all data</button>'+
+        '<div class="banner info" style="margin:5px 0 0;width:100%"><span>📤</span><div style="font-size:12px">Supported phone par Share sheet khulegi: Google Drive chunein aur Save confirm karein; har Google account ke liye repeat. Share unavailable ho to JSON download karke Drive me manually upload karein. Hisaab me free, no OAuth; Drive storage limits apply. JSON encrypted nahi hai—Drive account secure rakhein. Sirf is browser ka saved Hisaab data (inline photos/logo samet)—separate reports/downloads/device files nahi. Manual snapshot, automatic nahi.</div></div>'+
       '</div></div>'+
 
     cloudSettingsCard()+
 
     '<div style="text-align:center;font-size:11.5px;color:var(--muted);margin-top:18px;line-height:1.7">'+
       'Panel <b style="color:var(--ink)">v<span data-ver></span></b> · Auto-update enabled<br>'+
+      'v3.51 — <b style="color:var(--ink)">Simple free manual backup</b>: Settings me Share / save backup dabayein. Supported phone browsers open a file share sheet: choose Google Drive and confirm save; repeat for each Google account. Unsupported browsers/desktops download JSON for manual Drive upload. No Hisaab OAuth or paid backup service; Google storage limits still apply. The JSON file is unencrypted, so secure the chosen Drive account. Snapshot has the Hisaab data currently saved in this browser, including inline logos/photos and locally saved unsynced changes. Files/data stored outside that saved Hisaab data, separate reports/downloads and recovery copies are not included; this is not automatic.<br>'+
       'v3.50 — <b style="color:var(--ink)">Automatic Google Drive backup</b>: Link multiple Google accounts to this Hisaab login. Each gets one private, app-created JSON copy of the latest Supabase-merged business data, including the saved company logo, Canteen bill photos and Stock photos. Every confirmed Hisaab cloud sync automatically queues each Drive copy within about 100 ms after the safe cloud-save debounce; actual upload still depends on internet and Google response times. Offline or unresolved changes wait until Hisaab confirms the merged cloud data; each Drive account reports its own status and can retry independently. Drive is a one-way mirror: existing Drive files are never scanned or deleted, Drive edits never replace Hisaab, and Hisaab overwrites edits to its own backup on the next mirror. Local theme/seasonal settings and downloaded reports are not mirrored. OAuth refresh tokens stay encrypted in Supabase server storage, not the browser. Setup requires Google OAuth and the included Supabase migration/functions; no credentials or live accounts are changed by this build.<br>'+
       'v3.49 — <b style="color:var(--ink)">Cloud recovery storage fallback</b>: If localStorage is too full for a required pre-write safety copy, keep the copy in this browser’s IndexedDB and continue only after that durable write succeeds. Recovery copies remain private to this browser/account and visible/downloadable; cloud writes still stop if the backup cannot be saved. No Google/Supabase credentials or schema changes.<br>'+
       'v3.44 — <b style="color:var(--ink)">Intelligent Smart Paste + Bulk Item Add via Paste</b>: Incoming-only bulk surface, optional common actual date/unit, flexible headed/headerless copied columns and whitelisted spelling/cell-order repairs. Saved-product stock ADD through the same dated audited writer; safe same-paste fuzzy new-name grouping prevents duplicate catalogue items, without transitive / unit / variant guesses. Invalid rows held with editable per-row corrections and same-source continuation; visible before + In - Out = available, saved/recorded/unresolved report and premium saved-only PDF. Original sources, exact units, opening/dated ledger/dedup/account/cancel/rollback guards retained. No migration, second ledger, external AI upload or finance change.<br>'+
@@ -4649,7 +4759,28 @@ function exportData() {
   a.href = url; a.download = "hisaab-backup-" + new Date().toISOString().slice(0, 10) + ".json";
   document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1500);
-  toast("Backup downloaded", "ok");
+  toast("JSON backup downloaded — Drive me manually upload karein", "ok");
+}
+async function shareBackup() {
+  let file = null;
+  try {
+    if (typeof File === "function") {
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      file = new File([JSON.stringify(Store.data, null, 2)], "hisaab-backup-" + stamp + ".json", { type: "application/json" });
+    }
+    if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: "Hisaab data backup", text: "Hisaab JSON backup — choose Drive and confirm saving." });
+      toast("Share done — chosen app me file save confirm kar lein", "ok");
+      return true;
+    }
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      toast("Share cancel hua — koi backup share nahi hua", "warn");
+      return false;
+    }
+  }
+  exportData();
+  return false;
 }
 function importData() {
   const importContext = stkContext();
@@ -11097,6 +11228,7 @@ document.addEventListener("click", (e) => {
     case "recoveryOpen": Recovery.open(); break;
     case "recoveryDownload": Recovery.download(btn.dataset.id); break;
     case "recoveryMerge": Recovery.merge(btn.dataset.id); break;
+    case "shareBackup": shareBackup(); break;
     case "exportData": exportData(); break;
     case "importData": importData(); break;
     case "loadSample":
@@ -15318,7 +15450,7 @@ document.addEventListener("input", (e) => {
 syncMonthPickers();
 go("dashboard");
 try { stklBoot = Promise.resolve(Cloud.boot()).catch(() => false); } catch (e) {}
-window.Hisaab = { Store, calc, monthMeta, PdfDoc, inWords, UI, render, seasonalAnimations: SeasonalAnimations, go, Cloud, Recovery, DriveMirror,
+window.Hisaab = { Store, calc, monthMeta, PdfDoc, inWords, UI, render, seasonalAnimations: SeasonalAnimations, go, Cloud, Recovery, DriveMirror, shareBackup,
   sync: { merge: mergeSyncData, view: syncView, same: samePayload, counts: dataCounts, hasData: hasUserData },
   attendance: { data: att, blank: blankAttendance, defaults: attDefaults, validate: attValidate, calculate: attCalculate, summary: attSummary,
     saveManager: attSaveManager, deleteManager: attDeleteManager, manager: attManager, saveRecord: attSaveRecord, deleteRecord: attDeleteRecord, record: attRecord, bulk: attBulkMark,

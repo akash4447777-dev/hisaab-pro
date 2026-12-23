@@ -1,8 +1,9 @@
 /*
  * Existing feature suites remain pinned to the immutable v3.49 release so
- * their historical assertions stay meaningful. The v3.50 Drive suite loads
- * the newly built canonical HTML directly and tests its additions separately.
- * Set HISAAB_HTML to select another historical release for legacy suites.
+ * their historical assertions stay meaningful. The v3.50 Drive and v3.51
+ * backup suites use immutable archives; the v3.52 UI-animation suite checks
+ * the current build and its exact reversal to v3.51. Set HISAAB_HTML to select
+ * another historical release for legacy suites.
  */
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
@@ -30,11 +31,23 @@ for (const suite of legacySuites) {
   if (result.status !== 0) process.exit(result.status === null ? 1 : result.status);
 }
 
-console.log("\n▶ drive-mirror.test.js (v3.50 current build)");
+console.log("\n▶ drive-mirror.test.js (immutable v3.50 archive)");
 const drive = spawnSync(process.execPath, [path.join(__dirname, "drive-mirror.test.js")], {
-  cwd: __dirname,
-  env: { ...process.env, HISAAB_HTML: "" },
-  stdio: "inherit"
+  cwd: __dirname, env: { ...process.env, HISAAB_HTML: "" }, stdio: "inherit"
 });
 if (drive.error) throw drive.error;
-process.exit(drive.status === 0 ? 0 : drive.status === null ? 1 : drive.status);
+if (drive.status !== 0) process.exit(drive.status === null ? 1 : drive.status);
+
+console.log("\n▶ share-backup-v3.51.test.js (immutable v3.51 archive)");
+const backup = spawnSync(process.execPath, [path.join(__dirname, "share-backup-v3.51.test.js")], {
+  cwd: __dirname, stdio: "inherit"
+});
+if (backup.error) throw backup.error;
+if (backup.status !== 0) process.exit(backup.status === null ? 1 : backup.status);
+
+console.log("\n▶ ui-animations-v3.52.test.js (current v3.52 build)");
+const animations = spawnSync(process.execPath, [path.join(__dirname, "ui-animations-v3.52.test.js")], {
+  cwd: __dirname, stdio: "inherit"
+});
+if (animations.error) throw animations.error;
+process.exit(animations.status === 0 ? 0 : animations.status === null ? 1 : animations.status);
