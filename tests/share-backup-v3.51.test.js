@@ -5,7 +5,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { JSDOM, VirtualConsole } = require("jsdom");
 const { withoutShareBackup, hooks, BASE_SHA } = require("./share-backup-v3.51-compat");
-const { withoutUiAnimations } = require("./ui-animations-v3.52-compat");
+const { withoutUiAnimations: withoutV352Animations } = require("./ui-animations-v3.52-compat");
+const { withoutUiAnimations: withoutV353Animations } = require("./ui-animations-v3.53-compat");
 
 const ROOT = path.join(__dirname, "..");
 const RELEASE = fs.readFileSync(path.join(ROOT, "Hisaab-Pro-v3.51.html"), "utf8");
@@ -92,11 +93,11 @@ async function readBlob(window, blob) {
 (async () => {
   console.log("\n▸ v3.51 simple backup sharing — offline-only tests, no OAuth or Drive access");
 
-  await test("archived v3.51 backup is reproducible, reverses to v3.50, and is retained in current v3.52", () => {
+  await test("archived v3.51 backup is reproducible and retained in current v3.53 through both animation reversals", () => {
     assert.equal(crypto.createHash("sha256").update(BASELINE).digest("hex"), BASE_SHA);
     assert.equal(hooks.length, 7);
     assert.equal(withoutShareBackup(RELEASE), BASELINE);
-    assert.equal(withoutUiAnimations(CURRENT), RELEASE);
+    assert.equal(withoutV352Animations(withoutV353Animations(CURRENT)), RELEASE);
     assert.match(RELEASE, /const APP_VERSION = "3\.51";/);
     assert.equal((RELEASE.match(/data-act="shareBackup"/g) || []).length, 2);
     assert.match(RELEASE, /Share \/ save backup/);

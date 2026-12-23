@@ -1,9 +1,9 @@
 /*
  * Existing feature suites remain pinned to the immutable v3.49 release so
- * their historical assertions stay meaningful. The v3.50 Drive and v3.51
- * backup suites use immutable archives; the v3.52 UI-animation suite checks
- * the current build and its exact reversal to v3.51. Set HISAAB_HTML to select
- * another historical release for legacy suites.
+ * their historical assertions stay meaningful. The v3.50 Drive, v3.51
+ * backup, and v3.52 animation suites use immutable archives; the v3.53 suite
+ * checks the current stronger-motion build and its exact reversal to v3.52.
+ * Set HISAAB_HTML to select another historical release for legacy suites.
  */
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
@@ -45,9 +45,16 @@ const backup = spawnSync(process.execPath, [path.join(__dirname, "share-backup-v
 if (backup.error) throw backup.error;
 if (backup.status !== 0) process.exit(backup.status === null ? 1 : backup.status);
 
-console.log("\n▶ ui-animations-v3.52.test.js (current v3.52 build)");
-const animations = spawnSync(process.execPath, [path.join(__dirname, "ui-animations-v3.52.test.js")], {
+console.log("\n▶ ui-animations-v3.52.test.js (immutable v3.52 archive)");
+const animationsV352 = spawnSync(process.execPath, [path.join(__dirname, "ui-animations-v3.52.test.js")], {
   cwd: __dirname, stdio: "inherit"
 });
-if (animations.error) throw animations.error;
-process.exit(animations.status === 0 ? 0 : animations.status === null ? 1 : animations.status);
+if (animationsV352.error) throw animationsV352.error;
+if (animationsV352.status !== 0) process.exit(animationsV352.status === null ? 1 : animationsV352.status);
+
+console.log("\n▶ ui-animations-v3.53.test.js (current stronger-motion build)");
+const animationsV353 = spawnSync(process.execPath, [path.join(__dirname, "ui-animations-v3.53.test.js")], {
+  cwd: __dirname, stdio: "inherit"
+});
+if (animationsV353.error) throw animationsV353.error;
+process.exit(animationsV353.status === 0 ? 0 : animationsV353.status === null ? 1 : animationsV353.status);
