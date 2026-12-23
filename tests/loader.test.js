@@ -98,7 +98,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     dom.window.close();
   }
 
-  console.log("\n\u25b8 boot: purane + v3.52 sab ho \u2192 v3.52 khule");
+  console.log("\n\u25b8 boot: purane + v3.53 sab ho \u2192 v3.53 khule");
   {
     const files = [
       { name: "index.html", type: "file", size: 9000 },
@@ -142,6 +142,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       { name: "Hisaab-Pro-v3.38.html", type: "file", size: fs.statSync(path.join(__dirname, "..", "Hisaab-Pro-v3.38.html")).size },
       { name: "Hisaab-Pro-v3.39.html", type: "file", size: fs.statSync(path.join(__dirname, "..", "Hisaab-Pro-v3.39.html")).size },
       { name: "Hisaab-Pro-v3.48.html", type: "file", size: fs.statSync(path.join(__dirname, "..", "Hisaab-Pro-v3.48.html")).size },
+      { name: "Hisaab-Pro-v3.53.html", type: "file", size: fs.statSync(path.join(__dirname, "..", "Hisaab-Pro-v3.53.html")).size },
       { name: "Hisaab-Pro-v3.52.html", type: "file", size: fs.statSync(path.join(__dirname, "..", "Hisaab-Pro-v3.52.html")).size },
       { name: "Hisaab-Pro-v3.51.html", type: "file", size: fs.statSync(path.join(__dirname, "..", "Hisaab-Pro-v3.51.html")).size },
       { name: "Hisaab-Pro-v3.50.html", type: "file", size: fs.statSync(path.join(__dirname, "..", "Hisaab-Pro-v3.50.html")).size },
@@ -151,9 +152,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     ];
     const dom = makeDom({ files });
     await wait(200);
-    ok(dom.window.__getRedirect() === "/hisaab-pro/Hisaab-Pro-v3.52.html",
-       "sabse naya version v3.52 chuna", dom.window.__getRedirect());
-    ok(dom.window.localStorage.getItem("hisaabPro.loader.v1") === "Hisaab-Pro-v3.52.html", "v3.52 cache hua");
+    ok(dom.window.__getRedirect() === "/hisaab-pro/Hisaab-Pro-v3.53.html",
+       "sabse naya version v3.53 chuna", dom.window.__getRedirect());
+    ok(dom.window.localStorage.getItem("hisaabPro.loader.v1") === "Hisaab-Pro-v3.53.html", "v3.53 cache hua");
     await wait(80);
     dom.window.close();
   }
@@ -174,18 +175,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   console.log("\n▸ API fail: cached old release cannot outrank the data-safety fix");
   {
-    const files = [{ name: "Hisaab-Pro-v3.16.html", type: "file" }, { name: "Hisaab-Pro-v3.17.html", type: "file" }, { name: "Hisaab-Pro-v3.29.html", type: "file" }, { name: "Hisaab-Pro-v3.30.html", type: "file" }, { name: "Hisaab-Pro-v3.44.html", type: "file" }, { name: "Hisaab-Pro-v3.48.html", type: "file" }, { name: "Hisaab-Pro-v3.49.html", type: "file" }, { name: "Hisaab-Pro-v3.50.html", type: "file" }, { name: "Hisaab-Pro-v3.51.html", type: "file" }, { name: "Hisaab-Pro-v3.52.html", type: "file" }];
+    const files = [{ name: "Hisaab-Pro-v3.16.html", type: "file" }, { name: "Hisaab-Pro-v3.17.html", type: "file" }, { name: "Hisaab-Pro-v3.29.html", type: "file" }, { name: "Hisaab-Pro-v3.30.html", type: "file" }, { name: "Hisaab-Pro-v3.44.html", type: "file" }, { name: "Hisaab-Pro-v3.48.html", type: "file" }, { name: "Hisaab-Pro-v3.49.html", type: "file" }, { name: "Hisaab-Pro-v3.50.html", type: "file" }, { name: "Hisaab-Pro-v3.51.html", type: "file" }, { name: "Hisaab-Pro-v3.52.html", type: "file" }, { name: "Hisaab-Pro-v3.53.html", type: "file" }];
     const dom = makeDom({ files, apiStatus: 403, cache: "Hisaab-Pro-v3.16.html" });
     await wait(200);
-    ok(dom.window.__getRedirect() === "/hisaab-pro/Hisaab-Pro-v3.52.html", "cached v3.16 ke badle latest v3.52");
-    ok(dom.window.__calls.find((c) => c.endsWith(" HEAD")).includes("v3.52"), "HEAD probe bhi naya release pehle");
+    ok(dom.window.__getRedirect() === "/hisaab-pro/Hisaab-Pro-v3.53.html", "cached v3.16 ke badle latest v3.53");
+    ok(dom.window.__calls.find((c) => c.endsWith(" HEAD")).includes("v3.53"), "HEAD probe bhi naya release pehle");
     dom.window.close();
   }
   {
-    const files = [{ name: "Hisaab-Pro-v3.53.html", type: "file" }, { name: "Hisaab-Pro-v3.52.html", type: "file" }, { name: "Hisaab-Pro-v3.51.html", type: "file" }, { name: "Hisaab-Pro-v3.50.html", type: "file" }];
-    const dom = makeDom({ files, apiStatus: 403, cache: "Hisaab-Pro-v3.53.html" });
+    const files = [{ name: "Hisaab-Pro-v3.54.html", type: "file" }, { name: "Hisaab-Pro-v3.53.html", type: "file" }, { name: "Hisaab-Pro-v3.52.html", type: "file" }, { name: "Hisaab-Pro-v3.51.html", type: "file" }, { name: "Hisaab-Pro-v3.50.html", type: "file" }];
+    const dom = makeDom({ files, apiStatus: 403, cache: "Hisaab-Pro-v3.54.html" });
     await wait(200);
-    ok(dom.window.__getRedirect() === "/hisaab-pro/Hisaab-Pro-v3.53.html", "future cached version known candidates se naya ho to wahi");
+    ok(dom.window.__getRedirect() === "/hisaab-pro/Hisaab-Pro-v3.54.html", "future cached version known candidates se naya ho to wahi");
     dom.window.close();
   }
   {
@@ -224,8 +225,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await wait(100);
     ok(dom.window.document.getElementById("err").hidden === false, "file mode me chooser dikha");
     const btns = dom.window.document.getElementById("errBtns").textContent;
-    ok(btns.indexOf("Hisaab-Pro-v3.52.html") >= 0, "file mode me v3.52 link bhi hai");
-    ok(btns.indexOf("Hisaab-Pro-v3.52.html") < btns.indexOf("Hisaab-Pro-v3.51.html") && btns.indexOf("Hisaab-Pro-v3.51.html") < btns.indexOf("Hisaab-Pro-v3.50.html") && btns.indexOf("Hisaab-Pro-v3.50.html") < btns.indexOf("Hisaab-Pro-v3.49.html") && btns.indexOf("Hisaab-Pro-v3.49.html") < btns.indexOf("Hisaab-Pro-v3.48.html") && btns.indexOf("Hisaab-Pro-v3.48.html") < btns.indexOf("Hisaab-Pro-v3.44.html"), "file mode me releases latest-first hain");
+    ok(btns.indexOf("Hisaab-Pro-v3.53.html") >= 0, "file mode me v3.53 link bhi hai");
+    ok(btns.indexOf("Hisaab-Pro-v3.53.html") < btns.indexOf("Hisaab-Pro-v3.52.html") && btns.indexOf("Hisaab-Pro-v3.52.html") < btns.indexOf("Hisaab-Pro-v3.51.html") && btns.indexOf("Hisaab-Pro-v3.51.html") < btns.indexOf("Hisaab-Pro-v3.50.html") && btns.indexOf("Hisaab-Pro-v3.50.html") < btns.indexOf("Hisaab-Pro-v3.49.html") && btns.indexOf("Hisaab-Pro-v3.49.html") < btns.indexOf("Hisaab-Pro-v3.48.html") && btns.indexOf("Hisaab-Pro-v3.48.html") < btns.indexOf("Hisaab-Pro-v3.44.html"), "file mode me releases latest-first hain");
     ok(btns.indexOf("Hisaab-Pro-v3.44.html") < btns.indexOf("Hisaab-Pro-v3.42.html") && btns.indexOf("Hisaab-Pro-v3.42.html") < btns.indexOf("Hisaab-Pro-v3.41.html") && btns.indexOf("Hisaab-Pro-v3.41.html") < btns.indexOf("Hisaab-Pro-v3.40.html") && btns.indexOf("Hisaab-Pro-v3.40.html") < btns.indexOf("Hisaab-Pro-v3.39.html") && btns.indexOf("Hisaab-Pro-v3.39.html") < btns.indexOf("Hisaab-Pro-v3.38.html") && btns.indexOf("Hisaab-Pro-v3.38.html") < btns.indexOf("Hisaab-Pro-v3.37.html") && btns.indexOf("Hisaab-Pro-v3.37.html") < btns.indexOf("Hisaab-Pro-v3.36.html") && btns.indexOf("Hisaab-Pro-v3.36.html") < btns.indexOf("Hisaab-Pro-v3.35.html") && btns.indexOf("Hisaab-Pro-v3.35.html") < btns.indexOf("Hisaab-Pro-v3.34.html") && btns.indexOf("Hisaab-Pro-v3.34.html") < btns.indexOf("Hisaab-Pro-v3.33.html") && btns.indexOf("Hisaab-Pro-v3.33.html") < btns.indexOf("Hisaab-Pro-v3.32.html") && btns.indexOf("Hisaab-Pro-v3.32.html") < btns.indexOf("Hisaab-Pro-v3.31.html") && btns.indexOf("Hisaab-Pro-v3.31.html") < btns.indexOf("Hisaab-Pro-v3.30.html") && btns.indexOf("Hisaab-Pro-v3.30.html") < btns.indexOf("Hisaab-Pro-v3.29.html") &&
        btns.indexOf("Hisaab-Pro-v3.29.html") < btns.indexOf("Hisaab-Pro-v3.22.html") &&
        btns.indexOf("Hisaab-Pro-v3.22.html") < btns.indexOf("Hisaab-Pro-v3.21.html") &&

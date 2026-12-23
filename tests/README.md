@@ -1,7 +1,7 @@
 # Hisaab Pro — tests (developer only)
 
 Ye folder **app ke liye zaroori nahi**. `hisaab_v3.html` / versioned HTML file akeli chalti hai —
-kisi install ki zaroorat nahi. v3.50 Drive mirror ka OAuth/Google Drive production upload test nahi hua; v3.51 ka simple Share / save backup user-started JSON snapshot hai, automatic Drive sync nahi. v3.52 sirf existing controls par additive animations hai. `npm test` immutable v3.49 regressions, archived v3.50 Drive + v3.51 backup tests, aur current v3.52 animation tests alag chalata hai.
+kisi install ki zaroorat nahi. v3.50 Drive mirror ka OAuth/Google Drive production upload test nahi hua; v3.51 ka simple Share / save backup user-started JSON snapshot hai, automatic Drive sync nahi. v3.52 ka pehla animation pass archive me pinned hai; current v3.53 existing controls par zyada visible CSS motion deta hai, bina layout/action changes ke. `npm test` immutable v3.49 regressions, archived v3.50 Drive/v3.51 backup/v3.52 animation tests, aur current v3.53 animation tests chalata hai.
 Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`](../CANTEEN-REPORTS.md) · [`ATTENDANCE.md`](../ATTENDANCE.md) · [`GOOGLE-DRIVE-MIRROR.md`](../GOOGLE-DRIVE-MIRROR.md).
 
 ## Chalane ka tarika
@@ -9,10 +9,11 @@ Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`
 ```bash
 cd tests
 npm ci               # lockfile se jsdom + fake-indexeddb install hote hain
-npm test             # v3.49 regression + archived v3.50 Drive/v3.51 backup + current v3.52 animation suites
+npm test             # v3.49 regression + archived v3.50 Drive/v3.51 backup/v3.52 motion + current v3.53 suite
 npm run test:drive-mirror # sirf v3.50 crypto/origin/browser coordinator suite
 npm run test:share-backup # sirf v3.51 share-sheet/download fallback suite
-npm run test:ui-animations # sirf v3.52 CSS animation / no-layout-change suite
+npm run test:ui-animations # sirf current v3.53 stronger-motion suite
+npm run test:ui-animations:v3.52 # sirf archived v3.52 first-motion build
 HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.49.html)" npm test # explicit historical regression baseline
 node canteen.test.js ../Hisaab-Pro-v3.49.html   # kisi aur file par chalana ho
 node stock.test.js      # 129 derived inventory/CRUD/audit/forms/import/recovery checks
@@ -52,7 +53,7 @@ node attendance.test.js --artifacts ../.cache/attendance-qa # real fixture PDF +
 node pdf.test.js --artifacts ../.cache/pdf-qa # optional local sample PDFs
 ```
 
-Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. Runner legacy regressions ko exact immutable v3.49 par, v3.50 Drive / v3.51 backup tests ko unke versioned archives par, aur v3.52 animation tests ko canonical `hisaab_v3.html` + exact reversal chain par chalata hai. v3.50 me Google OAuth / live Drive writes test nahi hote; v3.51 sharing destinations mocked hain. v3.52 changes only CSS and the version constant; no layout geometry, event handling or action logic is changed.
+Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. Runner legacy regressions ko exact immutable v3.49 par, v3.50 Drive / v3.51 backup / v3.52 first-motion tests ko unke archives par, aur v3.53 stronger-motion tests ko canonical `hisaab_v3.html` + exact reversal chain par chalata hai. v3.50 me Google OAuth / live Drive writes test nahi hote; v3.51 sharing destinations mocked hain. v3.53 changes only CSS and the version constant; no layout geometry, DOM, event handling or action logic is changed.
 
 ## Kya-kya test hota hai
 
@@ -60,7 +61,8 @@ Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. R
 |---|---|
 | Google Drive mirror prototype (v3.50; local only) | exact 14-hook reverse to immutable v3.49, PKCE/SHA-256, AES-256-GCM token encryption/tamper/wrong-key/hex-key checks, allowlisted OAuth return paths, exact `drive.file` scope, payload sanitization/embedded current image fields, UI coordinator account isolation/status/confirmed-cloud gating/retry-on-concurrent-cloud-update/per-account unlink, public callback/JWT/RLS static guards. No OAuth provider, Edge Function runtime, migration apply, Drive API, deployment, or complete future-file coverage is exercised. |
 | Simple free backup share/download (v3.51) | exact seven-hook reversal to v3.50; Settings action, native `application/json` file share payload, current Store snapshot with inline image data, unsupported-browser and unexpected-error download fallback, cancel-without-surprise-download, JSON bytes/filename, no data mutation. Native destinations and real Drive saves are mocked/not guaranteed; no OAuth or Drive write occurs. |
-| UI micro-animations (v3.52) | exact two-hook reversal to immutable v3.51; spring press / primary-button sheen, elastic existing segmented/attendance controls, checkbox pop, in-place search focus, command-palette unfold, modal/toast entrance and `prefers-reduced-motion`. Static checks prove no layout geometry, DOM, event, hold-confirm, or business/action logic changes; existing Settings backup remains present. |
+| UI micro-animations (v3.52 archive) | exact two-hook reversal to immutable v3.51; first-pass spring press / primary-button sheen, elastic existing segmented/attendance controls, checkbox pop, in-place search focus, command-palette unfold, modal/toast entrance and `prefers-reduced-motion`. |
+| Stronger UI motion (v3.53) | exact two-hook reversal to immutable v3.52; stronger button lift/press and primary sheen, larger toggle/check feedback, visible focus glow, palette/menu/dialog/toast spring; static checks require no dimensions/layout properties, DOM, events or action logic changes; reduced-motion remains respected. |
 | Cloud safety-copy fallback (v3.49; included in the 131 cloud checks) | A failed localStorage checkpoint tries a committed account-scoped IndexedDB backup before remote overwrite; download, account isolation, fail-closed behavior, edits during async checkpoint, and Attendance-only scope are tested with fake IndexedDB; 17 exact hooks reverse to immutable v3.48 |
 | Seasonal & festival animations (v3.47; 10 checks) | All 38 effects preview on one canvas, including the snowdrift / Hide snow control; automatic 10-second rotation, opt-in/device-local settings, migration/accessibility/calendar checks, no weather/location requests; compatibility reversal preserves the immutable v3.46 base |
 | Attendance recovery/storage (v3.48; 3 added checks) | Under a synthetic localStorage cap, saves an Attendance edit with a compact pre-edit Attendance-only checkpoint where full-business duplication cannot fit; scoped recovery merges Attendance without replacing other modules; downloaded scoped copy is a complete importable JSON backup; eight exact hooks reverse to immutable v3.47 |
