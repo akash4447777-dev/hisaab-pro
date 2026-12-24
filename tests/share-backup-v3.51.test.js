@@ -10,7 +10,7 @@ const { withoutUiAnimations: withoutV353Animations } = require("./ui-animations-
 
 const ROOT = path.join(__dirname, "..");
 const RELEASE = fs.readFileSync(path.join(ROOT, "Hisaab-Pro-v3.51.html"), "utf8");
-const CURRENT = fs.readFileSync(path.join(ROOT, "hisaab_v3.html"), "utf8");
+const CURRENT = fs.readFileSync(path.join(ROOT, "Hisaab-Pro-v3.53.html"), "utf8");
 const BASELINE = fs.readFileSync(path.join(ROOT, "Hisaab-Pro-v3.50.html"), "utf8");
 const APP_URL = "https://akash4447777-dev.github.io/hisaab-pro/Hisaab-Pro-v3.51.html";
 const delay = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -93,7 +93,7 @@ async function readBlob(window, blob) {
 (async () => {
   console.log("\n▸ v3.51 simple backup sharing — offline-only tests, no OAuth or Drive access");
 
-  await test("archived v3.51 backup is reproducible and retained in current v3.53 through both animation reversals", () => {
+  await test("archived v3.51 backup is reproducible and retained in the immutable v3.53 archive through both animation reversals", () => {
     assert.equal(crypto.createHash("sha256").update(BASELINE).digest("hex"), BASE_SHA);
     assert.equal(hooks.length, 7);
     assert.equal(withoutShareBackup(RELEASE), BASELINE);

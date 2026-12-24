@@ -1,7 +1,7 @@
 # Hisaab Pro — tests (developer only)
 
 Ye folder **app ke liye zaroori nahi**. `hisaab_v3.html` / versioned HTML file akeli chalti hai —
-kisi install ki zaroorat nahi. v3.50 Drive mirror ka OAuth/Google Drive production upload test nahi hua; v3.51 ka simple Share / save backup user-started JSON snapshot hai, automatic Drive sync nahi. v3.52 ka pehla animation pass archive me pinned hai; current v3.53 existing controls par zyada visible CSS motion deta hai, bina layout/action changes ke. `npm test` immutable v3.49 regressions, archived v3.50 Drive/v3.51 backup/v3.52 animation tests, aur current v3.53 animation tests chalata hai.
+kisi install ki zaroorat nahi. v3.50 Drive mirror ka OAuth/Google Drive production upload test nahi hua; v3.51 ka simple Share / save backup user-started JSON snapshot hai, automatic Drive sync nahi. v3.52–v3.53 animation builds archives me pinned hain. Current v3.54 adds a local IndexedDB safety-copy fallback for destructive/checkpointed saves after local recovery storage fails; it keeps canonical writes gated on a confirmed copy. `npm test` runs immutable v3.49 regressions, archived v3.50–v3.53 suites, and the focused v3.54 recovery harness.
 Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`](../CANTEEN-REPORTS.md) · [`ATTENDANCE.md`](../ATTENDANCE.md) · [`GOOGLE-DRIVE-MIRROR.md`](../GOOGLE-DRIVE-MIRROR.md).
 
 ## Chalane ka tarika
@@ -9,10 +9,11 @@ Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`
 ```bash
 cd tests
 npm ci               # lockfile se jsdom + fake-indexeddb install hote hain
-npm test             # v3.49 regression + archived v3.50 Drive/v3.51 backup/v3.52 motion + current v3.53 suite
+npm test             # v3.49 regressions + archived v3.50–v3.53 suites + current v3.54 recovery suite
 npm run test:drive-mirror # sirf v3.50 crypto/origin/browser coordinator suite
 npm run test:share-backup # sirf v3.51 share-sheet/download fallback suite
-npm run test:ui-animations # sirf current v3.53 stronger-motion suite
+npm run test:ui-animations # sirf archived v3.53 stronger-motion suite
+npm run test:storage-recovery:v3.54 # current local destructive-save fallback, rollback and nested-row checks
 npm run test:ui-animations:v3.52 # sirf archived v3.52 first-motion build
 HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.49.html)" npm test # explicit historical regression baseline
 node canteen.test.js ../Hisaab-Pro-v3.49.html   # kisi aur file par chalana ho
@@ -53,12 +54,13 @@ node attendance.test.js --artifacts ../.cache/attendance-qa # real fixture PDF +
 node pdf.test.js --artifacts ../.cache/pdf-qa # optional local sample PDFs
 ```
 
-Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. Runner legacy regressions ko exact immutable v3.49 par, v3.50 Drive / v3.51 backup / v3.52 first-motion tests ko unke archives par, aur v3.53 stronger-motion tests ko canonical `hisaab_v3.html` + exact reversal chain par chalata hai. v3.50 me Google OAuth / live Drive writes test nahi hote; v3.51 sharing destinations mocked hain. v3.53 changes only CSS and the version constant; no layout geometry, DOM, event handling or action logic is changed.
+Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. Runner legacy regressions ko exact immutable v3.49 par, v3.50 Drive / v3.51 backup / v3.52–v3.53 motion tests ko unke archives par, aur v3.54 storage fallback tests ko generated release + canonical app par chalata hai. v3.50 me Google OAuth / live Drive writes test nahi hote; v3.51 sharing destinations mocked hain. v3.53 changes only CSS and the version constant; no layout geometry, DOM, event handling or action logic is changed.
 
 ## Kya-kya test hota hai
 
 | Area | Checks |
 |---|---|
+| Local destructive-save recovery (v3.54) | LocalStorage checkpoint quota falls back to fake IndexedDB before canonical overwrite; both-backends-unavailable fails closed and rolls back; async UI success waits for commit; direct `Store.save()` detects nested salary advances/deductions and Canteen items/activity rows; explicit checkpoint, deterministic v3.53-base build and artifact/canonical equality. |
 | Google Drive mirror prototype (v3.50; local only) | exact 14-hook reverse to immutable v3.49, PKCE/SHA-256, AES-256-GCM token encryption/tamper/wrong-key/hex-key checks, allowlisted OAuth return paths, exact `drive.file` scope, payload sanitization/embedded current image fields, UI coordinator account isolation/status/confirmed-cloud gating/retry-on-concurrent-cloud-update/per-account unlink, public callback/JWT/RLS static guards. No OAuth provider, Edge Function runtime, migration apply, Drive API, deployment, or complete future-file coverage is exercised. |
 | Simple free backup share/download (v3.51) | exact seven-hook reversal to v3.50; Settings action, native `application/json` file share payload, current Store snapshot with inline image data, unsupported-browser and unexpected-error download fallback, cancel-without-surprise-download, JSON bytes/filename, no data mutation. Native destinations and real Drive saves are mocked/not guaranteed; no OAuth or Drive write occurs. |
 | UI micro-animations (v3.52 archive) | exact two-hook reversal to immutable v3.51; first-pass spring press / primary-button sheen, elastic existing segmented/attendance controls, checkbox pop, in-place search focus, command-palette unfold, modal/toast entrance and `prefers-reduced-motion`. |
@@ -209,7 +211,15 @@ python3 tests/stock-combo-pdfs.py .cache/stock-combo-native .cache/stock-easy-na
   --version 3.48 --render .cache/stock-pdf-inspection
 ```
 
-### Current v3.49 evidence
+### Current v3.54 evidence
+
+**Offline `npm test` PASS: all 31 suites**. The 26 historical feature suites stay pinned to immutable v3.49; Drive, backup and animation checks use their v3.50–v3.53 archives; the nine-check recovery harness validates generated v3.54. The recovery tests inject localStorage quota failures and use fake IndexedDB/jsdom; there are no live Supabase or Google Drive calls.
+
+- Deterministic build from immutable v3.53 (`Hisaab-Pro-v3.53.html`, SHA256 `a6fbd517992fcf4186b29c8b5e13c722247809c189230b28e4deaf062903334f`): v3.54 is **1,582,870 bytes**, SHA256 **`f3526514588bc7b1693346d3c2f91d9226e91b3e3043876fb863faaa328329d1`**. `scripts/build-storage-recovery-v3.54.py --check` confirms that the generated release and canonical app byte-match the immutable baseline plus `scripts/storage-recovery-v3.54.patch`.
+- The nine focused checks cover localStorage checkpoint failure followed by confirmed IndexedDB fallback before canonical write, explicit checkpoint saves, nested salary advance/deduction and Canteen item/activity-row removals detected by direct `Store.save()`, fail-closed rollback when neither backend works, and UI success feedback only after an employee delete commits.
+- Async-aware regression assertions now wait for Storage/Attendance/Stock failure operations, verifying rollback and preventing tests from leaving unhandled rejections or asserting before a fallback settles. This is synthetic browser-storage validation, not physical-device/Safari certification or access to a live account.
+
+### Historical v3.49 evidence
 
 **Offline `npm test` PASS: all 26 suites** on the exact v3.49 canonical build (`HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.49.html)"`). The run includes 131 cloud checks, 316 Attendance checks, all 10 seasonal-animation checks, and the loader suite. The added cloud regressions verify account-scoped IndexedDB fallback after localStorage checkpoint failure, durable-backup gating before remote writes, recovery download, fail-closed fallback errors, local edits during the asynchronous checkpoint, and Attendance-only backup scope. All cloud behavior uses fake IndexedDB and a mocked Supabase-compatible backend; no customer Supabase account was accessed.
 
