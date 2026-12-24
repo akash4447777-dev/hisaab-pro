@@ -13,6 +13,10 @@ const A = { id: "account-a", email: "a@example.test" }, B = { id: "account-b", e
 const URL = "https://test-project.supabase.co";
 const copy = (x) => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
 const sleep = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(predicate, label, attempts = 100) {
+  for (let i = 0; i < attempts; i++) { if (predicate()) return; await sleep(5); }
+  throw new Error("Timed out waiting for " + label);
+}
 function deferred() { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; }
 function ctEntry(id, amount = 2800) {
   return { id, date: "2026-11-14", kind: "purchase", mode: "total", amount, paid: 0, items: [],
@@ -609,18 +613,26 @@ function closedDialog(d) { d.w.document.getElementById("modalRoot").innerHTML = 
   });
   await test("canteen wipe rolls back if the safety copy/storage cannot be saved", async () => {
     const db = new Server(data(["keep"], [worker()])), d = await device(db); await d.login(); d.H.go("settings");
+    const before = JSON.stringify(d.S.data), raw = d.w.localStorage.getItem(KEY), dirty = d.C.dirty;
     const set = d.w.Storage.prototype.setItem; d.w.Storage.prototype.setItem = () => { throw Error("quota"); };
-    d.click('[data-act="ctWipe"]'); d.click('#cfmOk');
-    assert.deepEqual(d.ids(), ["keep"]); assert.equal(d.S.data.workers.length, 1); assert.equal(db.writes.length, 0);
-    assert.ok(!d.w.document.getElementById("toast").textContent.includes("erase ho gaya"));
-    assert.equal(d.w.document.getElementById("syncAlert").hidden, false); d.w.Storage.prototype.setItem = set;
+    try {
+      d.click('[data-act="ctWipe"]'); d.click('#cfmOk');
+      await waitFor(() => JSON.stringify(d.S.data) === before, "failed canteen wipe rollback");
+      assert.deepEqual(d.ids(), ["keep"]); assert.equal(d.S.data.workers.length, 1);
+      assert.equal(d.w.localStorage.getItem(KEY), raw); assert.equal(d.C.dirty, dirty); assert.equal(db.writes.length, 0);
+      assert.ok(!d.w.document.getElementById("toast").textContent.includes("erase ho gaya"));
+      assert.equal(d.w.document.getElementById("syncAlert").hidden, false);
+    } finally { d.w.Storage.prototype.setItem = set; }
   });
   await test("worker delete also rolls back after a failed save, without a fake success toast", async () => {
     const payload = data(["keep"], [worker()]); payload.records.push(record()); const db = new Server(payload), d = await device(db); await d.login(); d.H.go("workers");
-    const set = d.w.Storage.prototype.setItem; d.w.Storage.prototype.setItem = () => { throw Error("quota"); };
-    d.click('[data-act="delWorker"]'); d.click('#cfmOk');
-    assert.equal(d.S.data.workers.length, 1); assert.equal(d.S.data.records.length, 1);
-    assert.ok(!d.w.document.getElementById("toast").textContent.includes("Employee deleted")); d.w.Storage.prototype.setItem = set;
+    const before = JSON.stringify(d.S.data), set = d.w.Storage.prototype.setItem; d.w.Storage.prototype.setItem = () => { throw Error("quota"); };
+    try {
+      d.click('[data-act="delWorker"]'); d.click('#cfmOk');
+      await waitFor(() => JSON.stringify(d.S.data) === before, "failed employee delete rollback");
+      assert.equal(d.S.data.workers.length, 1); assert.equal(d.S.data.records.length, 1);
+      assert.ok(!d.w.document.getElementById("toast").textContent.includes("Employee deleted"));
+    } finally { d.w.Storage.prototype.setItem = set; }
   });
   await test("concurrent worker deletion vs salary edit pauses; keeping salary retains its worker", async () => {
     const payload = data(["bill"], [worker()]); payload.records.push(record()); const db = new Server(payload), a = await device(db), b = await device(db); await a.login(); await b.login();
@@ -792,7 +804,14 @@ function closedDialog(d) { d.w.document.getElementById("modalRoot").innerHTML = 
   });
   await test("attendance local quota failure cannot become a later cloud upload", async () => {
     const db = new Server(ap()), d = await device(db); await d.login(); const original = d.w.Storage.prototype.setItem;
-    d.w.Storage.prototype.setItem = () => { throw new Error("quota"); }; assert.throws(() => api(d).saveRecord(ar({ id: undefined }))); assert.equal(api(d).data().records.length, 0); d.w.Storage.prototype.setItem = original;
+    d.w.Storage.prototype.setItem = () => { throw new Error("quota"); };
+    try {
+      let result, synchronousFailure;
+      try { result = api(d).saveRecord(ar({ id: undefined })); } catch (error) { synchronousFailure = error; }
+      if (synchronousFailure) assert.match(synchronousFailure.message, /Attendance safety copy could not be saved/);
+      else await assert.rejects(result, /Attendance safety copy could not be saved/);
+      assert.equal(api(d).data().records.length, 0);
+    } finally { d.w.Storage.prototype.setItem = original; }
     await d.C.pushNow(); assert.equal(db.get().payload.attendance.records.length, 0); assert.equal(db.writes.length, 0);
   });
   await test("incompatible concurrent target edits require choosing one valid rule set", async () => {

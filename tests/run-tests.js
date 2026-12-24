@@ -1,8 +1,8 @@
 /*
  * Existing feature suites remain pinned to the immutable v3.49 release so
  * their historical assertions stay meaningful. The v3.50 Drive, v3.51
- * backup, and v3.52 animation suites use immutable archives; the v3.53 suite
- * checks the current stronger-motion build and its exact reversal to v3.52.
+ * backup, v3.52 and v3.53 animation suites use immutable archives; the v3.54
+ * recovery suite verifies the generated release and canonical app.
  * Set HISAAB_HTML to select another historical release for legacy suites.
  */
 const { spawnSync } = require("node:child_process");
@@ -52,9 +52,16 @@ const animationsV352 = spawnSync(process.execPath, [path.join(__dirname, "ui-ani
 if (animationsV352.error) throw animationsV352.error;
 if (animationsV352.status !== 0) process.exit(animationsV352.status === null ? 1 : animationsV352.status);
 
-console.log("\n▶ ui-animations-v3.53.test.js (current stronger-motion build)");
+console.log("\n▶ ui-animations-v3.53.test.js (immutable v3.53 archive)");
 const animationsV353 = spawnSync(process.execPath, [path.join(__dirname, "ui-animations-v3.53.test.js")], {
   cwd: __dirname, stdio: "inherit"
 });
 if (animationsV353.error) throw animationsV353.error;
-process.exit(animationsV353.status === 0 ? 0 : animationsV353.status === null ? 1 : animationsV353.status);
+if (animationsV353.status !== 0) process.exit(animationsV353.status === null ? 1 : animationsV353.status);
+
+console.log("\n▶ storage-recovery-v3.54.test.js (generated v3.54 release)");
+const recoveryV354 = spawnSync(process.execPath, [path.join(__dirname, "storage-recovery-v3.54.test.js")], {
+  cwd: __dirname, stdio: "inherit"
+});
+if (recoveryV354.error) throw recoveryV354.error;
+process.exit(recoveryV354.status === 0 ? 0 : recoveryV354.status === null ? 1 : recoveryV354.status);

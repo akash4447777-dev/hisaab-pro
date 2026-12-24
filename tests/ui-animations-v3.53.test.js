@@ -7,8 +7,7 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 const { withoutUiAnimations, hooks, BASE_SHA } = require("./ui-animations-v3.53-compat");
 
 const ROOT = path.join(__dirname, "..");
-const RELEASE = fs.readFileSync(path.join(ROOT, "hisaab_v3.html"), "utf8");
-const ARCHIVE = fs.readFileSync(path.join(ROOT, "Hisaab-Pro-v3.53.html"), "utf8");
+const RELEASE = fs.readFileSync(path.join(ROOT, "Hisaab-Pro-v3.53.html"), "utf8");
 const BASELINE = fs.readFileSync(path.join(ROOT, "Hisaab-Pro-v3.52.html"), "utf8");
 const APP_URL = "https://akash4447777-dev.github.io/hisaab-pro/Hisaab-Pro-v3.53.html";
 let passed = 0, failed = 0;
@@ -29,7 +28,6 @@ function inlineScripts(html) {
     assert.equal(crypto.createHash("sha256").update(BASELINE).digest("hex"), BASE_SHA);
     assert.equal(hooks.length, 2);
     assert.equal(withoutUiAnimations(RELEASE), BASELINE);
-    assert.equal(RELEASE, ARCHIVE);
     assert.match(RELEASE, /const APP_VERSION = "3\.53";/);
   });
 

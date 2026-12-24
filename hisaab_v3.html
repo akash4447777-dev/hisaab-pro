@@ -2179,7 +2179,7 @@ const rRate = (n) => { const x = Math.max(0, num(n)); return x >= 1 ? r2(x) : Ma
 /* rate dikhane ka format: <₹1 ho to 0.075 jaisa khula number, warna moneyS */
 const rateS = (n) => { const x = num(n); if (x > 0 && x < 1) return "₹" + String(Math.round((x + Number.EPSILON) * 10000) / 10000); return moneyS(x); };
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
-const APP_VERSION = "3.53";
+const APP_VERSION = "3.54";
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -2299,6 +2299,7 @@ function demoSignature(data) {
   };
   return syncStable(strip(d));
 }
+const STORE_CHECKPOINT_TOKEN = Object.freeze({});
 const Store = {
   data: blankData(), lastSaved: null, diskValue: null, demoPrint: null, storageProblem: false, unsaved: false,
   remember() { this.lastSaved = syncClone(this.data); },
@@ -2350,24 +2351,77 @@ const Store = {
     }
     if (changed) this.save(true, { bootstrap: true });
   },
+  saveWithRecovery(silent, options) {
+    options = options || {};
+    const changed = !this.lastSaved || !samePayload(this.lastSaved, this.data);
+    const previous = this.lastSaved;
+    const needsCheckpoint = !options.bootstrap && !options.attendanceSafetyCaptured && changed && previous &&
+      (options.checkpoint || removedRows(previous, this.data));
+    if (!needsCheckpoint) return this._save(silent, options);
+
+    const scope = Cloud.scope, epoch = Cloud.epoch, editVersion = Cloud.editVersion, diskValue = this.diskValue;
+    const previousRef = previous, dataRef = this.data, snapshot = syncClone(previous), attemptedRaw = JSON.stringify(this.data);
+    const stillCurrent = () => scope === Cloud.scope && epoch === Cloud.epoch && editVersion === Cloud.editVersion &&
+      previousRef === this.lastSaved && diskValue === this.diskValue && dataRef === this.data && JSON.stringify(this.data) === attemptedRaw;
+    const commit = () => {
+      if (!stillCurrent()) {
+        if (scope === Cloud.scope && epoch === Cloud.epoch && previousRef === this.lastSaved &&
+            dataRef === this.data && JSON.stringify(this.data) === attemptedRaw) {
+          const message = "Data / account badal gaya — safety copy ke baad save cancel. Reload karke retry karein.";
+          this.unsaved = true; Cloud.setStatus("storage", message); if (!silent) toast(message, "bad");
+        }
+        return false;
+      }
+      const saved = this._save(silent, { ...options, checkpointToken: STORE_CHECKPOINT_TOKEN });
+      if (saved && Cloud.status === "storage" && /Safety copy save nahi hui/.test(Cloud.lastError))
+        Cloud.setStatus(Cloud.user ? "pending" : Cloud.configured() ? "loggedout" : "local");
+      return saved;
+    };
+    const failClosed = (error) => {
+      if (!stillCurrent()) return false;
+      const detail = Recovery.lastError || error && error.message || "IndexedDB recovery copy save nahi hui.";
+      const message = "Safety copy save nahi hui — local / IndexedDB recovery storage blocked/full. JSON backup download karein. " + detail;
+      this.unsaved = true; Cloud.setStatus("storage", message); if (!silent) toast(message, "bad");
+      return false;
+    };
+
+    if (Recovery.capture(snapshot, "Local restore/delete se pehle", scope)) return commit();
+    let fallback;
+    try { fallback = Recovery.captureAsync(snapshot, "Local restore/delete se pehle", scope, true); }
+    catch (error) { return failClosed(error); }
+    return Promise.resolve(fallback).then((saved) => saved ? commit() : failClosed(), failClosed);
+  },
+  /* Public persistence always passes through the checkpoint/fallback gate.
+     A direct destructive save also gets the same conditional rollback as
+     saveChange; bootstrap and Attendance use their explicit safeguards. */
   save(silent, options) {
+    options = options || {};
+    const changed = !this.lastSaved || !samePayload(this.lastSaved, this.data);
+    if (!options.bootstrap && !options.attendanceSafetyCaptured && changed && this.lastSaved &&
+        (options.checkpoint || removedRows(this.lastSaved, this.data))) return this.saveChange(options, silent);
+    return this.saveWithRecovery(silent, options);
+  },
+  _save(silent, options) {
     options = options || {};
     if (this.storageProblem) { toast("Purana saved data read nahi hua — automatic overwrite band hai", "bad"); return false; }
     try { attValidate(this.data.attendance); ctValidateParties(this.data); stkValidate(stkData(this.data)); } catch (e) { this.unsaved = true; Cloud.setStatus("storage", e.message); if (!silent) toast(e.message, "bad"); return false; }
     const changed = !this.lastSaved || !samePayload(this.lastSaved, this.data);
     const previous = this.lastSaved;
-    if (!options.bootstrap && changed && previous && this.pristineDemo(previous)) {
-      this.data.settings.demo = false; this.data.canteen.demo = false;
-    }
-    if (!options.bootstrap && !options.attendanceSafetyCaptured && changed && previous && (options.checkpoint || removedRows(previous, this.data)) && !Recovery.capture(previous, "Local restore/delete se pehle")) {
+    const priorDemoFlags = changed && previous && this.pristineDemo(previous)
+      ? { demo: this.data.settings.demo, canteenDemo: this.data.canteen.demo } : null;
+    if (priorDemoFlags) { this.data.settings.demo = false; this.data.canteen.demo = false; }
+    if (!options.bootstrap && !options.attendanceSafetyCaptured && options.checkpointToken !== STORE_CHECKPOINT_TOKEN && changed && previous && (options.checkpoint || removedRows(previous, this.data)) && !Recovery.capture(previous, "Local restore/delete se pehle")) {
       Cloud.setStatus("storage", "Safety copy save nahi hui — storage full. JSON backup download karein.");
+      if (priorDemoFlags) { this.data.settings.demo = priorDemoFlags.demo; this.data.canteen.demo = priorDemoFlags.canteenDemo; }
       this.unsaved = true; if (!silent) toast(Cloud.lastError, "bad");
       return false;
     }
     const dirty = Cloud.dirty;
     if (!options.bootstrap && changed && Cloud.scope) Cloud.dirty = true;
     if (!Cloud.persist(this.data, false)) {
-      Cloud.dirty = dirty; this.unsaved = true;
+      Cloud.dirty = dirty;
+      if (priorDemoFlags) { this.data.settings.demo = priorDemoFlags.demo; this.data.canteen.demo = priorDemoFlags.canteenDemo; }
+      this.unsaved = true;
       if (!silent) toast(Cloud.lastError || "Save NAHIN hua — browser storage full/blocked", "bad");
       return false;
     }
@@ -2382,10 +2436,9 @@ const Store = {
   record(workerId, year, month) {
     return this.data.records.find((r) => r.workerId === workerId && r.year === year && r.month === month) || null;
   },
-  ensureRecord(workerId, year, month, create) {
+  ensureRecord(workerId, year, month, create, persist) {
     let rec = this.record(workerId, year, month);
     if (rec) return rec;
-    const w = this.worker(workerId);
     const meta = monthMeta(year, month);
     rec = {
       id: uid(), workerId, year, month,
@@ -2393,17 +2446,34 @@ const Store = {
       totalHours: 0, bonus: 0, advances: [], deductions: [],
       note: "", status: "pending", paidOn: "", updatedAt: Date.now()
     };
-    if (create) { this.data.records.push(rec); this.save(); }
+    if (create) {
+      this.data.records.push(rec);
+      const saved = persist === false ? true : this.save();
+      if (saved && typeof saved.then === "function") handleMaybeAsync(saved, () => {}, (error) => toast(error.message || "Record save nahi hua", "bad"));
+    }
     return rec;
   },
-  /* Discrete/destructive actions roll back on failure; inline drafts remain in
-     memory with a persistent warning until saved again or backed up. */
-  saveChange() {
-    if (this.save()) return true;
-    if (this.lastSaved) this.data = syncClone(this.lastSaved);
-    return false;
+  /* Discrete/destructive actions roll back only their own still-current draft.
+     A quota fallback makes checkpointed saves Promise-returning; ordinary saves
+     retain the legacy synchronous boolean result. */
+  saveChange(options, silent) {
+    const previous = this.lastSaved, dataRef = this.data, attemptedRaw = JSON.stringify(this.data);
+    const rollback = (saved) => {
+      if (!saved && previous && this.lastSaved === previous && this.data === dataRef && JSON.stringify(this.data) === attemptedRaw)
+        this.data = syncClone(previous);
+      return saved;
+    };
+    const failed = (error) => {
+      this.unsaved = true;
+      if (error) Cloud.setStatus("storage", error.message || "Save nahi hua — JSON backup download karein.");
+      return rollback(false);
+    };
+    try {
+      const result = this.saveWithRecovery(!!silent, options);
+      return result && typeof result.then === "function" ? result.then(rollback, failed) : rollback(result);
+    } catch (error) { return failed(error); }
   },
-  persistRecord(rec) { rec.updatedAt = Date.now(); return this.save(); }
+  persistRecord(rec, options) { rec.updatedAt = Date.now(); return this.saveChange(options); }
 };
 
 /* ---------------------------- 4. CALCULATIONS --------------------------- */
@@ -3523,7 +3593,9 @@ function companyLogoSave(url, ctx) {
   companyLogoCheck(ctx);
   if (url && !companyLogoData(url)) throw new Error("Logo process nahi hua — PNG/JPG/WebP dobara chunein.");
   Store.data.settings.companyLogo = url;
-  if (!Store.saveChange()) throw new Error("Logo save NAHIN hua. Purana logo/data rakha hai; storage / backup check karein.");
+  return handleMaybeAsync(Store.saveChange(), (saved) => {
+    if (!saved) throw new Error("Logo save NAHIN hua. Purana logo/data rakha hai; storage / backup check karein.");
+  });
 }
 function companyLogoPrepare(file) {
   return new Promise((resolve, reject) => {
@@ -3563,7 +3635,7 @@ async function companyLogoPick(input) {
   companyLogoBusy=true; companyLogoMessage="Logo process ho raha hai…"; companyLogoError=false; companyLogoRepaint();
   try {
     const url=await companyLogoPrepare(file); if(task!==companyLogoTask)return;
-    companyLogoSave(url,ctx); companyLogoMessage="Logo saved — sabhi naye PDF reports me automatic aayega."; toast("Company logo saved", "ok");
+    await companyLogoSave(url,ctx); companyLogoMessage="Logo saved — sabhi naye PDF reports me automatic aayega."; toast("Company logo saved", "ok");
   } catch(e) {
     if(task!==companyLogoTask)return; companyLogoMessage=e.message||"Logo save nahi hua — dobara try karein."; companyLogoError=true; toast(companyLogoMessage,"bad");
   } finally { if(task===companyLogoTask){companyLogoBusy=false;companyLogoRepaint();} }
@@ -3573,9 +3645,10 @@ function companyLogoRemove() {
   const ctx=companyLogoContext();
   confirmDialog("Remove company logo?","Sirf aage banne wale PDF / print se logo hatega. Salary, Canteen aur Attendance data nahi badlega.","Remove logo",()=>{
     companyLogoTask++; companyLogoBusy=false;
-    try { companyLogoSave("",ctx);companyLogoMessage="Logo removed. Kabhi bhi naya logo upload kar sakte hain.";companyLogoError=false;toast("Logo removed","ok"); }
-    catch(e){companyLogoMessage=e.message;companyLogoError=true;toast(e.message,"bad");}
-    companyLogoRepaint();
+    const finish = () => { companyLogoMessage="Logo removed. Kabhi bhi naya logo upload kar sakte hain.";companyLogoError=false;toast("Logo removed","ok");companyLogoRepaint(); };
+    const fail = (error) => { companyLogoMessage=error.message;companyLogoError=true;toast(error.message,"bad");companyLogoRepaint(); };
+    try { return handleMaybeAsync(companyLogoSave("",ctx), finish, fail); }
+    catch(error) { fail(error); }
   },true);
 }
 function companyLogoHTML() {
@@ -3728,7 +3801,11 @@ function initTheme(){
 }
 function toggleTheme(t){
   applyTheme(t);
-  if (Store.data.settings) { Store.data.settings.theme = t; Store.save(true); }
+  if (Store.data.settings) {
+    Store.data.settings.theme = t;
+    handleMaybeAsync(Store.save(true), (saved) => { if (!saved) toast("Theme setting browser storage me save nahi hui", "bad"); },
+      (error) => toast(error.message || "Theme setting save nahi hui", "bad"));
+  }
   render();
   toast(t === "dark" ? "Dark mode on" : "Light mode on", "ok");
 }
@@ -3783,13 +3860,29 @@ function shareWa(wid, y, m){
 
 /* ========================= 19. UNDO ========================= */
 let lastUndo = null;
+function handleMaybeAsync(result, onSuccess, onFailure) {
+  const fail = (error) => {
+    if (typeof onFailure === "function") return onFailure(error);
+    throw error;
+  };
+  const done = (value) => {
+    try {
+      const next = onSuccess(value);
+      return next && typeof next.then === "function" ? next.catch(fail) : next;
+    } catch (error) { return fail(error); }
+  };
+  return result && typeof result.then === "function" ? Promise.resolve(result).then(done, fail) : done(result);
+}
 function setUndo(fn, msg){
   lastUndo = fn;
   toast(msg, "ok", true);
 }
 function doUndo(){
-  if (typeof lastUndo === "function") { lastUndo(); lastUndo = null; }
-  else toast("Kuch undo karne ko nahi hai");
+  if (typeof lastUndo === "function") {
+    const undo = lastUndo; lastUndo = null;
+    try { const result = undo(); if (result && typeof result.catch === "function") result.catch((error) => toast(error.message || "Undo save nahi hua", "bad")); }
+    catch (error) { toast(error.message || "Undo save nahi hua", "bad"); }
+  } else toast("Kuch undo karne ko nahi hai");
 }
 
 /* ========================= 20. COMMAND PALETTE ========================= */
@@ -3910,7 +4003,11 @@ function confirmDialog(title, msg, okLabel, onOk, danger) {
       '<button class="btn" data-act="closeModal">Cancel</button>' +
       '<button class="btn ' + (danger ? "danger" : "primary") + '" id="cfmOk">' + esc(okLabel) + "</button></div></div>"
   );
-  $("#cfmOk").addEventListener("click", () => { closeModal(); onOk(); });
+  $("#cfmOk").addEventListener("click", () => {
+    closeModal();
+    try { const result = onOk(); if (result && typeof result.catch === "function") result.catch((error) => toast(error.message || "Action save nahi hua", "bad")); }
+    catch (error) { toast(error.message || "Action save nahi hua", "bad"); }
+  });
 }
 
 /* ----------------------------- WORKER MODAL ----------------------------- */
@@ -3969,8 +4066,10 @@ function openWorkerModal(id) {
     const payload = { name, role: $("#wRole").value.trim(), phone: $("#wPhone").value.trim(), type, rate, active: $("#wActive").checked, note: $("#wNote").value.trim() };
     if (isEdit) { Object.assign(Store.worker(id), payload); }
     else { Store.data.workers.push({ id: uid(), ...payload }); }
-    if (!Store.saveChange()) return;
-    closeModal(); render(); toast(isEdit ? "Employee updated" : "Employee added — hisaab ready", "ok");
+    handleMaybeAsync(Store.saveChange(), (saved) => {
+      if (!saved) return;
+      closeModal(); render(); toast(isEdit ? "Employee updated" : "Employee added — hisaab ready", "ok");
+    }, (error) => toast(error.message || "Employee save nahi hua", "bad"));
   });
   setTimeout(() => { const n = $("#wName"); if (n) n.focus(); }, 60);
 }
@@ -4105,7 +4204,9 @@ function syncStatusUI() {
     const d = new Date();
     rec.paidOn = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     const el = $("#mPaidOn"); if (el) el.value = rec.paidOn;
-    Store.persistRecord(rec);
+    handleMaybeAsync(Store.persistRecord(rec), (saved) => {
+      if (!saved) { renderAdvDedLists(); refreshRecModal(); }
+    }, (error) => { renderAdvDedLists(); refreshRecModal(); toast(error.message || "Record save nahi hua", "bad"); });
   }
 }
 
@@ -4137,7 +4238,12 @@ function commitModal() {
   $("#dedList") && (rec.deductions = $$("#dedList .ded-row").map((row) => ({
     id: row.dataset.id, label: $(".d-label", row).value, amount: num($(".d-amt", row).value)
   })));
-  return Store.persistRecord(rec);
+  return handleMaybeAsync(Store.persistRecord(rec), (saved) => {
+    if (!saved) { renderAdvDedLists(); refreshRecModal(); }
+    return saved;
+  }, (error) => {
+    renderAdvDedLists(); refreshRecModal(); toast(error.message || "Record save nahi hua", "bad"); return false;
+  });
 }
 
 function refreshRecModal() {
@@ -4725,47 +4831,72 @@ function togglePaid(wid, y, m) {
     rec.status = "paid";
     if (!rec.paidOn) { const d = new Date(); rec.paidOn = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
   }
-  if (Store.persistRecord(rec)) toast(rec.status === "paid" ? "Marked as paid ✔" : "Marked as pending", "ok");
+  handleMaybeAsync(Store.persistRecord(rec), (saved) => {
+    if (saved) toast(rec.status === "paid" ? "Marked as paid ✔" : "Marked as pending", "ok");
+    else render();
+  }, (error) => { render(); toast(error.message || "Payment status save nahi hua", "bad"); });
 }
 
 function autoFillAll() {
-  confirmDialog("Auto-fill attendance?", "Set <b>present days = all payable working days</b> and absent = 0 for every active employee in " + monthLabel(UI.year, UI.month) + ". Existing values will be overwritten.", "Yes, auto-fill", () => {
-    Store.activeWorkers().forEach((w) => {
-      const rec = Store.ensureRecord(w.id, UI.year, UI.month, true);
-      const meta = monthMeta(UI.year, UI.month);
+  const context = ctDataContext(), year = UI.year, month = UI.month;
+  confirmDialog("Auto-fill attendance?", "Set <b>present days = all payable working days</b> and absent = 0 for every active employee in " + monthLabel(year, month) + ". Existing values will be overwritten.", "Yes, auto-fill", () => {
+    try { ctCheckContext(context); } catch (error) { toast(error.message, "bad"); return; }
+    const workers = Store.activeWorkers().slice(); if (!workers.length) return toast("No active employees to fill", "bad");
+    const before = syncClone(Store.data), dataRef = Store.data, savedRef = Store.lastSaved;
+    workers.forEach((w) => {
+      const rec = Store.ensureRecord(w.id, year, month, true, false), meta = monthMeta(year, month);
       const wd = rec.includeSundays ? meta.dim : meta.workingDays;
       rec.presentDays = wd; rec.absentDays = 0;
-      Store.persistRecord(rec);
     });
-    if (Store.unsaved) { render(); return; }
-    render(); toast("Attendance auto-filled", "ok");
+    const attemptedRaw = JSON.stringify(Store.data), restore = () => {
+      if (Store.data === dataRef && Store.lastSaved === savedRef && JSON.stringify(Store.data) === attemptedRaw) Store.data = before;
+    };
+    return handleMaybeAsync(Store.save(false, { checkpoint: true }), (saved) => {
+      if (!saved) { restore(); render(); return; }
+      render(); toast("Attendance auto-filled", "ok");
+    }, (error) => { restore(); render(); toast(error.message || "Attendance auto-fill save nahi hua", "bad"); });
   });
 }
 function copyPreviousMonth() {
-  const pm = UI.month === 0 ? { y: UI.year - 1, m: 11 } : { y: UI.year, m: UI.month - 1 };
+  const context = ctDataContext(), year = UI.year, month = UI.month;
+  try { ctCheckContext(context); } catch (error) { toast(error.message, "bad"); return; }
+  const pm = month === 0 ? { y: year - 1, m: 11 } : { y: year, m: month - 1 };
+  const before = syncClone(Store.data), dataRef = Store.data, savedRef = Store.lastSaved;
   let n = 0;
   Store.activeWorkers().forEach((w) => {
     const src = Store.record(w.id, pm.y, pm.m);
     if (!src) return;
-    const rec = Store.ensureRecord(w.id, UI.year, UI.month, true);
+    const rec = Store.ensureRecord(w.id, year, month, true, false);
     rec.presentDays = src.presentDays; rec.absentDays = src.absentDays; rec.includeSundays = src.includeSundays;
-    Store.persistRecord(rec); n++;
+    n++;
   });
-  render();
-  if (Store.unsaved) return;
-  toast(n ? "Copied attendance from " + MONTHS_S[pm.m] + " for " + n + " employees" : "No records found for " + monthLabel(pm.y, pm.m), n ? "ok" : "bad");
+  if (!n) { render(); return toast("No records found for " + monthLabel(pm.y, pm.m), "bad"); }
+  const attemptedRaw = JSON.stringify(Store.data), restore = () => {
+    if (Store.data === dataRef && Store.lastSaved === savedRef && JSON.stringify(Store.data) === attemptedRaw) Store.data = before;
+  };
+  return handleMaybeAsync(Store.save(false, { checkpoint: true }), (saved) => {
+    if (!saved) { restore(); render(); return; }
+    render(); toast("Copied attendance from " + MONTHS_S[pm.m] + " for " + n + " employees", "ok");
+  }, (error) => { restore(); render(); toast(error.message || "Previous month copy save nahi hua", "bad"); });
 }
 function markAllPaid() {
-  confirmDialog("Mark all as paid?", "Set every employee’s " + monthLabel(UI.year, UI.month) + " record to <b>PAID</b> with today’s date.", "Mark all paid", () => {
-    Store.activeWorkers().forEach((w) => {
-      const rec = Store.ensureRecord(w.id, UI.year, UI.month, true);
+  const context = ctDataContext(), year = UI.year, month = UI.month;
+  confirmDialog("Mark all as paid?", "Set every employee’s " + monthLabel(year, month) + " record to <b>PAID</b> with today’s date.", "Mark all paid", () => {
+    try { ctCheckContext(context); } catch (error) { toast(error.message, "bad"); return; }
+    const workers = Store.activeWorkers().slice(); if (!workers.length) return toast("No active employees to mark paid", "bad");
+    const before = syncClone(Store.data), dataRef = Store.data, savedRef = Store.lastSaved, now = new Date();
+    workers.forEach((w) => {
+      const rec = Store.ensureRecord(w.id, year, month, true, false);
       rec.status = "paid";
-      const d = new Date();
-      rec.paidOn = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-      Store.persistRecord(rec);
+      rec.paidOn = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
     });
-    if (Store.unsaved) { render(); return; }
-    render(); toast("All employees marked paid", "ok");
+    const attemptedRaw = JSON.stringify(Store.data), restore = () => {
+      if (Store.data === dataRef && Store.lastSaved === savedRef && JSON.stringify(Store.data) === attemptedRaw) Store.data = before;
+    };
+    return handleMaybeAsync(Store.save(false, { checkpoint: true }), (saved) => {
+      if (!saved) { restore(); render(); return; }
+      render(); toast("All employees marked paid", "ok");
+    }, (error) => { restore(); render(); toast(error.message || "Mark all paid save nahi hua", "bad"); });
   });
 }
 function exportData() {
@@ -4810,14 +4941,19 @@ function importData() {
         stkCheck(importContext);
         const d = JSON.parse(rd.result);
         validateRemote({ payload: d });
-        const previous = syncClone(Store.data);
+        const previousRef = Store.data, previous = syncClone(Store.data);
         const keepParties = d.settings?.canteenParties === undefined && previous.settings.canteenParties !== undefined;
         const settings = { ...(d.settings || {}), ...(keepParties ? { canteenParties: syncClone(previous.settings.canteenParties) } : {}) };
         stkImportSettings(settings, d, previous);
         Store.data = normalizeData({ ...d, settings, attendance: d.attendance === undefined ? previous.attendance : d.attendance });
-        if (!Store.save(false, { checkpoint: true })) { Store.data = previous; return; }
-        render(); toast((d.attendance === undefined && att().managers.length ? "Backup restored · purane backup me Attendance nahi thi; existing Attendance kept" : "Backup restored — cloud status check karein") + (keepParties ? " · purane backup me saved parties nahi thi; existing parties kept" : ""), "ok");
-      } catch (e) { toast(e.message || "Invalid backup file", "bad"); }
+        const candidate = Store.data, attemptedRaw = JSON.stringify(candidate), savedRef = Store.lastSaved, restore = () => {
+          if (Store.data === candidate && Store.lastSaved === savedRef && JSON.stringify(Store.data) === attemptedRaw) Store.data = previousRef;
+        };
+        return handleMaybeAsync(Store.saveWithRecovery(false, { checkpoint: true }), (saved) => {
+          if (!saved) { restore(); return; }
+          render(); toast((d.attendance === undefined && att().managers.length ? "Backup restored · purane backup me Attendance nahi thi; existing Attendance kept" : "Backup restored — cloud status check karein") + (keepParties ? " · purane backup me saved parties nahi thi; existing parties kept" : ""), "ok");
+        }, (error) => { restore(); toast(error.message || "Invalid backup file", "bad"); });
+      } catch (error) { toast(error.message || "Invalid backup file", "bad"); }
     };
     rd.readAsText(f);
   };
@@ -5138,11 +5274,39 @@ function unconfirmedRemoteLoss(base, local, remote, metadata) {
     return r[key].length === 0 && !(metadata.deletedCollections || []).includes(key) && !metadata.cleared;
   });
 }
-function removedRows(before, after) {
-  const collections = (d) => Object.values(syncCollections(d));
-  const old = collections(before), next = collections(after);
-  return old.some((list, i) => { const ids = new Set(next[i].map((x) => x.id)); return list.some((x) => !ids.has(x.id)); });
+function removedRows(before, after, excludeAttendance) {
+  const prior = syncCollections(before), current = syncCollections(after);
+  for (const key of Object.keys(prior)) {
+    if (excludeAttendance && ["managers", "attendance"].includes(key)) continue;
+    const ids = new Set(current[key].map((item) => item.id));
+    if (prior[key].some((item) => !ids.has(item.id))) return true;
+  }
+  const dropped = (oldRows, newRows, byId) => {
+    const key = (item) => byId && item && item.id != null ? "id:" + item.id : "row:" + syncStable(item);
+    const counts = new Map();
+    (newRows || []).forEach((item) => { const id = key(item); counts.set(id, (counts.get(id) || 0) + 1); });
+    for (const item of oldRows || []) {
+      const id = key(item), count = counts.get(id) || 0;
+      if (!count) return true;
+      counts.set(id, count - 1);
+    }
+    return false;
+  };
+  const byId = (rows) => new Map((rows || []).filter((row) => row && row.id != null).map((row) => [String(row.id), row]));
+  const oldRecords = byId(before && before.records), nextRecords = byId(after && after.records);
+  for (const [id, record] of oldRecords) {
+    const updated = nextRecords.get(id); if (!updated) continue;
+    if (dropped(record.advances, updated.advances, true) || dropped(record.deductions, updated.deductions, true)) return true;
+  }
+  const oldEntries = byId(before && before.canteen && before.canteen.entries), nextEntries = byId(after && after.canteen && after.canteen.entries);
+  for (const [id, entry] of oldEntries) {
+    const updated = nextEntries.get(id); if (updated && dropped(entry.items, updated.items, false)) return true;
+  }
+  const oldLogs = before && before.canteen && before.canteen.log || [], nextLogs = after && after.canteen && after.canteen.log || [];
+  if (dropped(oldLogs, nextLogs, true)) return true;
+  return false;
 }
+function removedRowsOutsideAttendance(before, after) { return removedRows(before, after, true); }
 function localTransaction(pairs) {
   const old = [];
   try {
@@ -5202,9 +5366,9 @@ const Recovery = {
       return local;
     }
   },
-  async captureAsync(data, reason, scope) {
+  async captureAsync(data, reason, scope, localCaptureAttempted) {
     if (!data || !hasUserData(data) || Store.pristineDemo(data)) { this.lastError = ""; return true; }
-    if (this.capture(data, reason, scope)) return true;
+    if (!localCaptureAttempted && this.capture(data, reason, scope)) return true;
     const owner = scope === undefined ? Cloud.scope : scope, localError = this.lastError;
     let localRaw = null;
     try { localRaw = localStorage.getItem(recoveryKey(owner)); } catch (ignored) {}
@@ -5276,15 +5440,20 @@ const Recovery = {
           const recovered = mergeSyncData(syncView(blankData()), syncView(Store.data), syncView(copy.payload), "local").data;
           try { attValidate(recovered.attendance); if (copy.scope !== "attendance") stkRecoveryCheck(recovered, before, copy.payload); } catch (e) { toast(e.message, "bad"); return; }
           Store.data = normalizeData(recovered);
-          if (!Store.save()) { Store.data = before; return; }
-          render(); toast("Safety copy ka data jod diya — cloud status check karein", "ok");
+          const candidate = Store.data, attemptedRaw = JSON.stringify(candidate), savedRef = Store.lastSaved, restore = () => {
+            if (Store.data === candidate && Store.lastSaved === savedRef && JSON.stringify(Store.data) === attemptedRaw) Store.data = beforeRef;
+          };
+          return handleMaybeAsync(Store.saveWithRecovery(), (saved) => {
+            if (!saved) { restore(); return; }
+            render(); toast("Safety copy ka data jod diya — cloud status check karein", "ok");
+          }, (error) => { restore(); toast(error.message || "Recovery merge nahi hua", "bad"); });
         };
         const backedUp = copy.scope === "attendance" ? this.captureAttendance(before, "Attendance recovery merge se pehle") : this.capture(before, "Safety copy jodne se pehle");
         if (backedUp) return applyRecovery();
         const fallback = copy.scope === "attendance" ? this.captureAttendanceAsync(before, "Attendance recovery merge se pehle") : this.captureAsync(before, "Safety copy jodne se pehle");
         fallback.then((ok) => {
           if (!ok) return toast("Safety backup nahi ban paayi: " + this.lastError + " — pehle JSON backup download karein", "bad");
-          applyRecovery();
+          return applyRecovery();
         }).catch((e) => toast(e && e.message || "Recovery merge nahi hua", "bad"));
       });
     };
@@ -7523,7 +7692,7 @@ function ctAutoRate(el) {
 /* ------------------------- 21j. SAVE / DELETE ------------------------- */
 function ctSave() {
   const d = ctUI().edit;
-  if (!d) return;
+  if (!d || d.busy) return;
   const el = (id) => document.getElementById(id);
   const party = el("ctParty") ? el("ctParty").value.trim() : String(d.party || "");
   const billNo = el("ctBill") ? el("ctBill").value.trim() : String(d.billNo || "");
@@ -7566,29 +7735,51 @@ function ctSave() {
   ctSyncRates(entry);
   ctLogIt(isNew ? "add" : "edit", entry, prevSnap, ctLogText(entry) + (isNew ? "" : " — edited"));
 
-  /* Failed persistence never announces success or leaves half-updated rates. */
-  if (!Store.save()) {
-    Store.data = beforeSave;
-    return toast("Save NAHIN hua — draft yahin hai. Storage/JSON backup check karke dobara Save karein.", "bad");
+  /* Keep the draft open until storage confirms the checkpoint and the
+     canonical save. A failed/stale async completion must not roll back newer data. */
+  const candidateRef = Store.data, attemptedRaw = JSON.stringify(Store.data), savedRef = Store.lastSaved;
+  const restore = () => {
+    if (Store.data === candidateRef && Store.lastSaved === savedRef && JSON.stringify(Store.data) === attemptedRaw) Store.data = beforeSave;
+  };
+  const persist = Store.save(false, { checkpoint: !isNew });
+  const submitButton = $('#modalRoot [data-act="ctSave"]');
+  if (persist && typeof persist.then === "function") {
+    d.busy = true;
+    if (submitButton) submitButton.disabled = true;
   }
-  closeModal();
-  const u = ctUI();
-  u.edit = null;
-  u.date = entry.date;
-  if (UI.view === "canteen") { const p = ctParts(entry.date); UI.year = p.y; UI.month = p.m; }
-  if (UI.view !== "canteen") go("canteen"); else render();
+  return handleMaybeAsync(persist, (saved) => {
+    if (!saved) {
+      restore(); d.busy = false; if (submitButton) submitButton.disabled = false;
+      toast("Save NAHIN hua — draft yahin hai. Safety copy / JSON backup check karke dobara Save karein.", "bad");
+      return false;
+    }
+    if (ctUI().edit !== d) return true;
+    closeModal();
+    const u = ctUI();
+    u.edit = null;
+    u.date = entry.date;
+    if (UI.view === "canteen") { const p = ctParts(entry.date); UI.year = p.y; UI.month = p.m; }
+    if (UI.view !== "canteen") go("canteen"); else render();
 
-  if (isNew) {
-    setUndo(() => {
-      const CC = ct();
-      const j = CC.entries.findIndex((x) => x.id === entry.id);
-      if (j >= 0) CC.entries.splice(j, 1);
-      ctLogIt("delete", entry, entry, ctLogText(entry) + " — undo");
-      if (!Store.saveChange()) { render(); return; } render(); toast("Entry hata di", "ok");
-    }, "Entry save ho gayi — " + ctKindOf(entry).label + " " + money0(entry.amount));
-  } else {
-    toast("Entry update ho gayi ✔", "ok");
-  }
+    if (isNew) {
+      setUndo(() => {
+        const CC = ct();
+        const j = CC.entries.findIndex((x) => x.id === entry.id);
+        if (j >= 0) CC.entries.splice(j, 1);
+        ctLogIt("delete", entry, entry, ctLogText(entry) + " — undo");
+        return handleMaybeAsync(Store.saveChange(), (savedUndo) => {
+          if (!savedUndo) { render(); return; } render(); toast("Entry hata di", "ok");
+        }, (error) => toast(error.message || "Undo save nahi hua", "bad"));
+      }, "Entry save ho gayi — " + ctKindOf(entry).label + " " + money0(entry.amount));
+    } else {
+      toast("Entry update ho gayi ✔", "ok");
+    }
+    return true;
+  }, (error) => {
+    restore(); d.busy = false; if (submitButton) submitButton.disabled = false;
+    toast(error.message || "Save NAHIN hua — draft yahin hai", "bad");
+    return false;
+  });
 }
 
 function ctDelEntry(id) {
@@ -7604,15 +7795,18 @@ function ctDelEntry(id) {
       const snap = JSON.parse(JSON.stringify(C.entries[i]));
       C.entries.splice(i, 1);
       ctLogIt("delete", snap, snap, ctLogText(snap) + " — deleted");
-      if (!Store.saveChange()) { render(); return; }
-      closeModal();
-      render();
-      setUndo(() => {
-        ct().entries.push(snap);
-        ctSyncRates(snap);
-        ctLogIt("restore", snap, null, ctLogText(snap) + " — restored");
-        if (!Store.saveChange()) { render(); return; } render(); toast("Entry wapas aa gayi ✔", "ok");
-      }, "Entry delete ho gayi");
+      return handleMaybeAsync(Store.saveChange(), (saved) => {
+        if (!saved) { render(); return; }
+        closeModal(); render();
+        setUndo(() => {
+          ct().entries.push(snap);
+          ctSyncRates(snap);
+          ctLogIt("restore", snap, null, ctLogText(snap) + " — restored");
+          return handleMaybeAsync(Store.saveChange(), (restored) => {
+            if (!restored) { render(); return; } render(); toast("Entry wapas aa gayi ✔", "ok");
+          }, (error) => toast(error.message || "Restore save nahi hua", "bad"));
+        }, "Entry delete ho gayi");
+      }, (error) => { render(); toast(error.message || "Entry delete nahi hui", "bad"); });
     }, true);
 }
 
@@ -7642,9 +7836,10 @@ function ctRestoreLog(logId) {
   C.entries.push(e);
   ctSyncRates(e);
   ctLogIt("restore", e, null, ctLogText(e) + " — activity se restore");
-  if (!Store.saveChange()) { render(); return; }
-  render();
-  toast("Entry wapas aa gayi ✔ — " + ctPretty(e.date), "ok");
+  return handleMaybeAsync(Store.saveChange(), (saved) => {
+    if (!saved) { render(); return; }
+    render(); toast("Entry wapas aa gayi ✔ — " + ctPretty(e.date), "ok");
+  }, (error) => { render(); toast(error.message || "Entry restore nahi hui", "bad"); });
 }
 
 /* ------------------------- 21k. PAYMENT (baki chukta) ------------------------- */
@@ -7684,10 +7879,11 @@ function ctPaySave(id) {
   if (modeEl && CT_PAY[modeEl.value] && add > 0) e.payMode = modeEl.value;
   e.updatedAt = Date.now();
   ctLogIt("payment", e, prev, "Payment diya · " + (e.party || "—") + " · " + money0(add) + " (baki " + money0(ctBalance(e)) + ")");
-  if (!Store.saveChange()) { render(); return; }
-  closeModal();
-  render();
-  toast(add > 0 ? money0(add) + " paid likh diya ✔" : "Payment 0 tha — kuch nahi badla", add > 0 ? "ok" : "");
+  return handleMaybeAsync(Store.saveChange(), (saved) => {
+    if (!saved) { render(); return; }
+    closeModal(); render();
+    toast(add > 0 ? money0(add) + " paid likh diya ✔" : "Payment 0 tha — kuch nahi badla", add > 0 ? "ok" : "");
+  }, (error) => { render(); toast(error.message || "Payment save nahi hua", "bad"); });
 }
 function ctPayZero(id) {
   const e = ctEntry(id);
@@ -7698,7 +7894,9 @@ function ctPayZero(id) {
       e.paid = ctAmount(e);
       e.updatedAt = Date.now();
       ctLogIt("payment", e, prev, "Baki maaf · " + (e.party || "—") + " · " + money0(ctAmount(e)) + " settled");
-      if (!Store.saveChange()) { render(); return; } closeModal(); render(); toast("Baki zero kar diya", "ok");
+      return handleMaybeAsync(Store.saveChange(), (saved) => {
+        if (!saved) { render(); return; } closeModal(); render(); toast("Baki zero kar diya", "ok");
+      }, (error) => { render(); toast(error.message || "Payment save nahi hua", "bad"); });
     }, true);
 }
 
@@ -7716,9 +7914,10 @@ function ctRateAdd() {
   if (hit) Object.assign(hit, rec, { id: hit.id });
   else C.rates.push(rec);
   ctLogIt("rate", null, null, (hit ? "Rate update · " : "Rate list me add · ") + name + (rate ? " — " + money0(rate) + "/" + rec.unit : ""));
-  if (!Store.saveChange()) { render(); return; }
-  render();
-  toast(hit ? name + " ka rate update ho gaya" : name + " rate list me add ho gaya", "ok");
+  return handleMaybeAsync(Store.saveChange(), (saved) => {
+    if (!saved) { render(); return; }
+    render(); toast(hit ? name + " ka rate update ho gaya" : name + " rate list me add ho gaya", "ok");
+  }, (error) => { render(); toast(error.message || "Rate save nahi hua", "bad"); });
 }
 function ctRateEditModal(id) {
   const r = ct().rates.find((x) => x.id === id);
@@ -7750,7 +7949,9 @@ function ctRateSave(id) {
   const un = document.getElementById("erUnit"), rt = document.getElementById("erRate"), ca = document.getElementById("erCat");
   Object.assign(r, normCtRate({ id: r.id, name: name, unit: un ? un.value : r.unit, rate: num(rt ? rt.value : r.rate), cat: ca ? ca.value.trim() : r.cat }));
   ctLogIt("rate", null, null, "Rate edit · " + name + " — " + money0(r.rate) + "/" + r.unit);
-  if (!Store.saveChange()) { render(); return; } closeModal(); render(); toast("Rate list update ho gayi", "ok");
+  return handleMaybeAsync(Store.saveChange(), (saved) => {
+    if (!saved) { render(); return; } closeModal(); render(); toast("Rate list update ho gayi", "ok");
+  }, (error) => { render(); toast(error.message || "Rate save nahi hui", "bad"); });
 }
 function ctRateDel(id) {
   const C = ct();
@@ -7760,8 +7961,15 @@ function ctRateDel(id) {
   const doIt = () => {
     C.rates.splice(i, 1);
     ctLogIt("rate", null, null, "Rate list se hataya · " + snap.name);
-    if (!Store.saveChange()) { render(); return; } closeModal(); render();
-    setUndo(() => { ct().rates.push(snap); if (!Store.saveChange()) { render(); return; } render(); toast("Item wapas aa gaya", "ok"); }, snap.name + " rate list se hat gaya");
+    return handleMaybeAsync(Store.saveChange(), (saved) => {
+      if (!saved) { render(); return; } closeModal(); render();
+      setUndo(() => {
+        ct().rates.push(snap);
+        return handleMaybeAsync(Store.saveChange(), (restored) => {
+          if (!restored) { render(); return; } render(); toast("Item wapas aa gaya", "ok");
+        }, (error) => toast(error.message || "Undo save nahi hua", "bad"));
+      }, snap.name + " rate list se hat gaya");
+    }, (error) => { render(); toast(error.message || "Rate delete save nahi hua", "bad"); });
   };
   if (document.getElementById("overlay")) {
     confirmDialog("Item hatayein?", "<b>" + esc(snap.name) + "</b> rate list se hat jayega. Purani entries par koi asar nahi padega.", "Hata do", doIt, true);
@@ -7810,9 +8018,16 @@ function ctWipe() {
       const snap = JSON.parse(JSON.stringify(Store.data.canteen)), parties = syncClone(Store.data.settings.canteenParties);
       Store.data.canteen = blankCanteen();
       if (parties !== undefined) Store.data.settings.canteenParties = {};
-      if (!Store.saveChange()) { render(); return; } render();
-      setUndo(() => { Store.data.canteen = snap; if (parties !== undefined) Store.data.settings.canteenParties = { ...parties, ...(Store.data.settings.canteenParties || {}) }; if (!Store.saveChange()) { render(); return; } render(); toast("Canteen data wapas aa gaya ✔", "ok"); },
-        "Canteen data erase ho gaya");
+      return handleMaybeAsync(Store.saveChange(), (saved) => {
+        if (!saved) { render(); return; } render();
+        setUndo(() => {
+          Store.data.canteen = snap;
+          if (parties !== undefined) Store.data.settings.canteenParties = { ...parties, ...(Store.data.settings.canteenParties || {}) };
+          return handleMaybeAsync(Store.saveChange(), (restored) => {
+            if (!restored) { render(); return; } render(); toast("Canteen data wapas aa gaya ✔", "ok");
+          }, (error) => { render(); toast(error.message || "Undo save nahi hua", "bad"); });
+        }, "Canteen data erase ho gaya");
+      }, (error) => { render(); toast(error.message || "Canteen erase save nahi hua", "bad"); });
     }, true);
 }
 
@@ -8054,11 +8269,17 @@ function ctSetTpl(id) {
   const t = CT_TPLS.find((x) => x.id === id);
   if (!t) { toast("Aisa PDF template nahi mila", "bad"); return false; }
   if (!Store.data.settings) Store.data.settings = {};
-  const previous = Store.data.settings.pdfTpl;
+  const previous = Store.data.settings.pdfTpl, dataRef = Store.data, savedRef = Store.lastSaved;
   Store.data.settings.pdfTpl = id;
-  if (!Store.save(true)) { Store.data.settings.pdfTpl = previous; toast("PDF style save nahi hua — storage/backup check karein", "bad"); return false; }
-  toast("PDF template: " + t.name + " \u2714 \u2014 ab PDF isi design me banegi", "ok");
-  return true;
+  const attemptedRaw = JSON.stringify(Store.data);
+  const restore = () => {
+    if (Store.data === dataRef && Store.lastSaved === savedRef && JSON.stringify(Store.data) === attemptedRaw) Store.data.settings.pdfTpl = previous;
+  };
+  return handleMaybeAsync(Store.save(true), (saved) => {
+    if (!saved) { restore(); toast("PDF style save nahi hua — storage / safety copy check karein", "bad"); return false; }
+    toast("PDF template: " + t.name + " \u2714 \u2014 ab PDF isi design me banegi", "ok");
+    return true;
+  }, (error) => { restore(); toast(error.message || "PDF style save nahi hua", "bad"); return false; });
 }
 function ctTplRgb(c) { return "rgb(" + c.map((v) => Math.round(v * 255)).join(",") + ")"; }
 function ctTplPick() {
@@ -8495,8 +8716,10 @@ function ctSavePartyName(value, context) {
   ctValidateParties(Store.data);
   if (saved && Object.prototype.hasOwnProperty.call(saved, key)) return { name: saved[key], created: false };
   Store.data.settings.canteenParties = { ...(saved || {}), [key]: name };
-  if (!Store.saveChange()) throw new Error("Party save NAHIN hui. Purani list/data safe hai; storage / backup check karein.");
-  return { name, created: true };
+  return handleMaybeAsync(Store.saveChange(), (savedOk) => {
+    if (!savedOk) throw new Error("Party save NAHIN hui. Purani list/data safe hai; storage / backup check karein.");
+    return { name, created: true };
+  });
 }
 function ctPartiesView() {
   ctPartyViewContext = ctDataContext();
@@ -8520,8 +8743,12 @@ function ctPartiesView() {
     (names.length ? '<div class="twrap"><table class="tbl"><thead><tr><th>Party</th><th class="num">Entries</th><th class="num">Paid</th><th class="num">Baki</th><th>Actions</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty"><h4>Abhi koi party nahi</h4><p>Upar naam save karke pehli party add karein.</p></div>') + '</div>';
 }
 function ctPartySaveForm() {
-  try { const result = ctSavePartyName($("#ctPartyNew").value, ctPartyViewContext); render(); toast(result.created ? "Party saved — entry aur PDF me available" : "Party pehle se saved hai", "ok"); }
-  catch (error) { const box = $("#ctPartyError"); if (box) box.textContent = error.message; toast(error.message, "bad"); }
+  const fail = (error) => { const box = $("#ctPartyError"); if (box) box.textContent = error.message; toast(error.message, "bad"); };
+  try {
+    handleMaybeAsync(ctSavePartyName($("#ctPartyNew").value, ctPartyViewContext), (result) => {
+      render(); toast(result.created ? "Party saved — entry aur PDF me available" : "Party pehle se saved hai", "ok");
+    }, fail);
+  } catch (error) { fail(error); }
 }
 function ctReportDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -8793,7 +9020,11 @@ document.addEventListener("click", (event) => {
     if (action === "ctReportReset") { $("#ctReportFrom").value = monthFirst(UI.year, UI.month); $("#ctReportTo").value = monthLast(UI.year, UI.month); $("#ctReportParty").value = "all"; ctReportRefresh(); return; }
     ctCheckContext(ctPartyViewContext);
     const selection = ctPartySelection(button.dataset.party);
-    if (action === "ctPartyRemember") { const result = ctSavePartyName(selection.name, ctPartyViewContext); render(); toast(result.created ? "Party name saved" : "Party pehle se saved hai", "ok"); }
+    if (action === "ctPartyRemember") {
+      handleMaybeAsync(ctSavePartyName(selection.name, ctPartyViewContext), (result) => {
+        render(); toast(result.created ? "Party name saved" : "Party pehle se saved hai", "ok");
+      }, (error) => toast(error.message || "Party save nahi hui", "bad"));
+    }
     if (action === "ctPartyEntry") { openCtModal(); ctUI().edit.party = selection.name; ctRenderModal(false); }
     if (action === "ctPartyEntries") { Object.assign(ctUI(), { tab: "entries", party: selection.token, scope: "all", from: "", to: "", q: "", kind: "all" }); render(); }
     if (action === "ctPartyPdf") ctReportOpen("range", "download", selection.token);
@@ -9305,7 +9536,7 @@ function ctOcrFromFile(input) {
 }
 function ctBulkSave() {
   const b = ctUI().bulk;
-  if (!b) return;
+  if (!b || b.busy) return;
   const rows = (b.rows && b.rows.length) ? b.rows : ctParseBulk(b.text, b.date).rows;
   if (!rows.length) return toast("Paste/OCR me se koi valid line nahi mili — preview dekhe", "bad");
   const beforeSave = syncClone(Store.data);
@@ -9331,23 +9562,41 @@ function ctBulkSave() {
   made.forEach((e) => ctSyncRates(e));
   const sum = r2(made.reduce((t, e) => t + ctAmount(e), 0));
   ctLogIt("add", made[0], null, "📋 Paste se " + made.length + " entry" + (made.length > 1 ? "s" : "") + " · " + money0(sum));
-  if (!Store.save()) {
-    Store.data = beforeSave;
-    return toast("Save NAHIN hua — preview yahin hai. Storage/JSON backup check karein.", "bad");
-  }
-  closeModal();
-  ctUI().bulk = null;
-  const p0 = ctParts(made[0].date);
-  ctUI().date = made[0].date;
-  UI.year = p0.y; UI.month = p0.m;
-  if (UI.view !== "canteen") go("canteen"); else render();
-  setUndo(() => {
-    const C2 = ct();
-    made.forEach((e) => { const j = C2.entries.findIndex((x) => x.id === e.id); if (j >= 0) C2.entries.splice(j, 1); });
-    ctLogIt("delete", made[0], made[0], "📋 paste undo — " + made.length + " entries hati");
-    if (!Store.saveChange()) { render(); return; } render(); toast(made.length + " entries hata di (undo)", "ok");
-  }, "📋 " + made.length + " entries aa gayi · total " + money0(sum) +
-     (b.verify != null ? (Math.abs(b.verify - sum) < 0.51 ? " · TOTAL ✅ mila" : " · ⚠ paste TOTAL " + money0(b.verify) + " se alag") : ""));
+  const candidateRef = Store.data, attemptedRaw = JSON.stringify(Store.data), savedRef = Store.lastSaved;
+  const restore = () => {
+    if (Store.data === candidateRef && Store.lastSaved === savedRef && JSON.stringify(Store.data) === attemptedRaw) Store.data = beforeSave;
+  };
+  const persist = Store.save();
+  const submitButton = $('#modalRoot #ctBulkSaveBtn');
+  if (persist && typeof persist.then === "function") { b.busy = true; if (submitButton) submitButton.disabled = true; }
+  return handleMaybeAsync(persist, (saved) => {
+    if (!saved) {
+      restore(); b.busy = false; if (submitButton) submitButton.disabled = false;
+      toast("Save NAHIN hua — preview yahin hai. Safety copy / JSON backup check karein.", "bad");
+      return false;
+    }
+    if (ctUI().bulk !== b) return true;
+    closeModal();
+    ctUI().bulk = null;
+    const p0 = ctParts(made[0].date);
+    ctUI().date = made[0].date;
+    UI.year = p0.y; UI.month = p0.m;
+    if (UI.view !== "canteen") go("canteen"); else render();
+    setUndo(() => {
+      const C2 = ct();
+      made.forEach((e) => { const j = C2.entries.findIndex((x) => x.id === e.id); if (j >= 0) C2.entries.splice(j, 1); });
+      ctLogIt("delete", made[0], made[0], "📋 paste undo — " + made.length + " entries hati");
+      return handleMaybeAsync(Store.saveChange(), (savedUndo) => {
+        if (!savedUndo) { render(); return; } render(); toast(made.length + " entries hata di (undo)", "ok");
+      }, (error) => { render(); toast(error.message || "Undo save nahi hua", "bad"); });
+    }, "📋 " + made.length + " entries aa gayi · total " + money0(sum) +
+       (b.verify != null ? (Math.abs(b.verify - sum) < 0.51 ? " · TOTAL ✅ mila" : " · ⚠ paste TOTAL " + money0(b.verify) + " se alag") : ""));
+    return true;
+  }, (error) => {
+    restore(); b.busy = false; if (submitButton) submitButton.disabled = false;
+    toast(error.message || "Save NAHIN hua — preview yahin hai", "bad");
+    return false;
+  });
 }
 function ctShareDay() {
   const u = ctUI();
@@ -9695,13 +9944,28 @@ function attAudit(action, item, before, text) {
 function attTransaction(fn, checkpoint) {
   if (Store.storageProblem) throw new Error("Saved data cannot be read. Export a backup; automatic overwrite is blocked.");
   if (!Cloud.diskCurrent()) throw new Error(Cloud.lastError);
-  const before = syncClone(Store.data), scope = (Cloud.scope || "local") + "|" + isoDate(new Date());
-  if ((attBackupScope !== scope || checkpoint) && !Recovery.captureAttendance(before, "Attendance automatic safety copy")) throw new Error("Attendance safety copy could not be saved. Download JSON and free browser storage first.");
-  try {
-    const value = fn(); attValidate(att());
-    if (!Store.save(false, { checkpoint: !!checkpoint, attendanceSafetyCaptured: true })) throw new Error(Cloud.lastError || "Local save failed. Keep this page open and download a backup.");
-    attBackupScope = scope; return value;
-  } catch (error) { Store.data = before; throw error; }
+  const beforeRef = Store.data, before = syncClone(Store.data), owner = Cloud.scope, epoch = Cloud.epoch,
+    editVersion = Cloud.editVersion, diskValue = Store.diskValue, scope = (owner || "local") + "|" + isoDate(new Date());
+  const unchanged = () => owner === Cloud.scope && epoch === Cloud.epoch && editVersion === Cloud.editVersion &&
+    Store.data === beforeRef && JSON.stringify(Store.data) === JSON.stringify(before) && Store.diskValue === diskValue && Cloud.diskCurrent();
+  const run = () => {
+    if (!unchanged()) throw new Error("Account/data badla — Attendance save cancel hua. Current ledger dobara kholkar retry karein.");
+    try {
+      const value = fn(); attValidate(att());
+      if (!Store.save(false, { checkpoint: !!checkpoint, attendanceSafetyCaptured: true })) throw new Error(Cloud.lastError || "Local save failed. Keep this page open and download a backup.");
+      attBackupScope = scope; return value;
+    } catch (error) { Store.data = syncClone(before); throw error; }
+  };
+  if (attBackupScope === scope && !checkpoint) return run();
+  if (Recovery.captureAttendance(before, "Attendance automatic safety copy", owner)) return run();
+  let fallback;
+  try { fallback = Recovery.captureAttendanceAsync(before, "Attendance automatic safety copy", owner); }
+  catch (error) { throw new Error("Attendance safety copy could not be saved. " + (error.message || Recovery.lastError) + " Download JSON and free browser storage first."); }
+  return Promise.resolve(fallback).then((saved) => {
+    if (!saved) throw new Error("Attendance safety copy could not be saved. " + (Recovery.lastError || "IndexedDB recovery copy nahi bani.") + " Download JSON and free browser storage first.");
+    if (!unchanged()) throw new Error("Account/data badla while Attendance safety copy was saving — action cancel hua. Current ledger dobara kholkar retry karein.");
+    return run();
+  });
 }
 function attSaveManager(input) {
   if (input.defaultShift !== undefined && !attValidShift(input.defaultShift)) throw new Error("Choose a valid manager shift.");
@@ -10348,7 +10612,11 @@ function attHistoryDetail(id) {
 }
 function attAction(button) {
   const u = attUI(), action = button.dataset.attAct, value = button.dataset.value, mid = button.dataset.mid, id = button.dataset.id, shift = button.dataset.shift;
-  const complete = (fn, message) => { try { const result = fn(); closeModal(); render(); if (message) toast(message, "ok"); return result; } catch (e) { attFormError(e); return null; } };
+  const complete = (fn, message) => {
+    let result;
+    try { result = fn(); } catch (error) { attFormError(error); return null; }
+    return handleMaybeAsync(result, (value) => { closeModal(); render(); if (message) toast(message, "ok"); return value; }, attFormError);
+  };
   switch (action) {
     case "open": u.tab = "board"; go("attendance"); break;
     case "tab": u.tab = value; u.page = 0; u.status = "all"; if (["records", "history", "sundays"].includes(value)) u.period = "month"; render(); break;
@@ -10377,10 +10645,18 @@ function attAction(button) {
       else save(); break;
     }
     case "clockIn": {
-      try { const r = attClockIn(mid, shift); attSetDate(r.date); render(); toast("Checked in · " + attTimeLabel(r.checkIn, r.inNextDay) + " · " + attShiftLabel(r.shift), "ok"); } catch (e) { toast(e.message, "bad"); } break;
+      try {
+        const result = attClockIn(mid, shift);
+        handleMaybeAsync(result, (r) => { attSetDate(r.date); render(); toast("Checked in · " + attTimeLabel(r.checkIn, r.inNextDay) + " · " + attShiftLabel(r.shift), "ok"); }, (error) => toast(error.message, "bad"));
+      } catch (error) { toast(error.message, "bad"); }
+      break;
     }
     case "clockOut": {
-      try { const r = attClockOut(id); render(); toast("Checked out · worked " + attDuration(attCalculate(r).workedMinutes), "ok"); } catch (e) { attOpenRecord(id); attFormError(e); } break;
+      try {
+        const result = attClockOut(id);
+        handleMaybeAsync(result, (r) => { render(); toast("Checked out · worked " + attDuration(attCalculate(r).workedMinutes), "ok"); }, (error) => { attOpenRecord(id); attFormError(error); });
+      } catch (error) { attOpenRecord(id); attFormError(error); }
+      break;
     }
     case "managerDelete": {
       const m = attManager(mid); if (!m) break; const count = att().records.filter((r) => r.managerId === mid).length;
@@ -10418,20 +10694,24 @@ document.addEventListener("submit", (event) => {
   try {
     if (form.id === "attManagerForm") {
       attCheckEditor("manager");
-      const m = attSaveManager({ id: attEditor.id || undefined, name: $("#attMName").value, code: $("#attMCode").value, department: $("#attMDepartment").value,
+      const result = attSaveManager({ id: attEditor.id || undefined, name: $("#attMName").value, code: $("#attMCode").value, department: $("#attMDepartment").value,
         phone: $("#attMPhone").value, defaultShift: $("#attMShift").value, active: $("#attMActive").value === "true", joinedOn: $("#attMJoined").value, endedOn: $("#attMEnded").value, note: $("#attMNote").value });
-      closeModal(); render(); toast(m.name + " saved", "ok");
+      handleMaybeAsync(result, (manager) => { closeModal(); render(); toast(manager.name + " saved", "ok"); }, attFormError);
     } else if (form.id === "attRecordForm") {
-      attCheckEditor("record"); const r = attSaveRecord(attReadRecord()); closeModal(); attSetDate(r.date); render(); toast("Attendance saved automatically", "ok");
+      attCheckEditor("record");
+      handleMaybeAsync(attSaveRecord(attReadRecord()), (record) => { closeModal(); attSetDate(record.date); render(); toast("Attendance saved automatically", "ok"); }, attFormError);
     } else if (form.id === "attRulesForm") {
       attCheckEditor("rules");
       const settings = { ...att().settings, paidLeave: $("#attPaidLeave").checked, paidHoliday: $("#attPaidHoliday").checked, paidWeekOff: $("#attPaidOff").checked };
       attCheckRules(settings);
-      attTransaction(() => { const old = syncClone(att().settings); att().settings = settings; attAudit("rules-edit", settings, old, "Attendance credit settings updated"); });
-      closeModal(); render(); toast("Attendance settings saved · recorded times unchanged", "ok");
+      handleMaybeAsync(attTransaction(() => { const old = syncClone(att().settings); att().settings = settings; attAudit("rules-edit", settings, old, "Attendance credit settings updated"); }), () => {
+        closeModal(); render(); toast("Attendance settings saved · recorded times unchanged", "ok");
+      }, attFormError);
     } else if (form.id === "attBulkForm") {
       attCheckEditor("bulk"); const ids = $$("[name=attBulkManager]:checked:not(:disabled)").map((el) => el.value), date = $("#attBDate").value, shift = $("#attBShift").value, status = $("#attBStatus").value, overwrite = $("#attBOverwrite").checked;
-      const result = attBulkMark(ids, date, shift, status, overwrite); closeModal(); attSetDate(date); render(); toast(result.saved + " saved · " + result.skipped + " existing/ineligible skipped", "ok");
+      handleMaybeAsync(attBulkMark(ids, date, shift, status, overwrite), (result) => {
+        closeModal(); attSetDate(date); render(); toast(result.saved + " saved · " + result.skipped + " existing/ineligible skipped", "ok");
+      }, attFormError);
     } else if (form.id === "attExportForm") {
       attCheckEditor("export"); const m = attResolveManager($("#attEManager").value, true), report = attReport(m.id, $("#attEFrom").value, $("#attETo").value, $("#attEShift").value);
       const format = event.submitter && event.submitter.value || "pdf"; attDownloadReport(report, format);
@@ -10963,7 +11243,9 @@ document.addEventListener("click", (e) => {
       confirmDialog("Delete employee?", "Remove <b>" + esc(w ? w.name : "") + "</b> and all of their salary records? This cannot be undone.", "Delete employee", () => {
         Store.data.workers = Store.data.workers.filter((x) => x.id !== wid);
         Store.data.records = Store.data.records.filter((r) => r.workerId !== wid);
-        if (!Store.saveChange()) { render(); return; } render(); toast("Employee deleted");
+        return handleMaybeAsync(Store.saveChange(), (saved) => {
+          if (!saved) { render(); return; } render(); toast("Employee deleted");
+        }, (error) => toast(error.message || "Employee delete save nahi hua", "bad"));
       }, true); break;
     case "workerHistory": { const ww = Store.worker(wid); UI.search = ww ? ww.name : ""; UI.filter = "all"; go("records"); break; }
     case "closeModal": closeModal(); break;
@@ -10990,35 +11272,55 @@ document.addEventListener("click", (e) => {
     case "printAll": printAll(); break;
     case "pdfAll": downloadAllPdfs(); break;
     case "addAdv": {
-      const rec = currentModalRec(); if (!rec) return;
-      commitModal();
-      const d = new Date();
-      rec.advances.push({ id: uid(), date: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), note: "", amount: 0 });
-      Store.persistRecord(rec); renderAdvDedLists(); refreshRecModal();
-      const rows = $$("#advList .adv-row"); const last = rows[rows.length - 1];
-      if (last) { const n = $(".a-note", last); if (n) n.focus(); }
-      break;
+      const modalState = UI.openRec; if (!currentModalRec()) return;
+      return handleMaybeAsync(commitModal(), (committed) => {
+        if (!committed || UI.openRec !== modalState) return false;
+        const rec = currentModalRec(); if (!rec) return false;
+        const d = new Date();
+        rec.advances.push({ id: uid(), date: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), note: "", amount: 0 });
+        return handleMaybeAsync(Store.persistRecord(rec), (saved) => {
+          renderAdvDedLists(); refreshRecModal(); if (!saved) return false;
+          const rows = $$("#advList .adv-row"), last = rows[rows.length - 1];
+          if (last) { const n = $(".a-note", last); if (n) n.focus(); }
+          return true;
+        }, (error) => { renderAdvDedLists(); refreshRecModal(); toast(error.message || "Advance row save nahi hua", "bad"); return false; });
+      }, (error) => toast(error.message || "Record save nahi hua", "bad"));
     }
     case "delAdv": {
-      const rec = currentModalRec(); if (!rec) return;
-      commitModal();
-      rec.advances = rec.advances.filter((a) => a.id !== btn.dataset.id);
-      Store.persistRecord(rec); renderAdvDedLists(); refreshRecModal(); break;
+      const modalState = UI.openRec, childId = btn.dataset.id; if (!currentModalRec()) return;
+      return handleMaybeAsync(commitModal(), (committed) => {
+        if (!committed || UI.openRec !== modalState) return false;
+        const rec = currentModalRec(); if (!rec) return false;
+        rec.advances = rec.advances.filter((a) => a.id !== childId);
+        return handleMaybeAsync(Store.persistRecord(rec, { checkpoint: true }), (saved) => {
+          renderAdvDedLists(); refreshRecModal(); return saved;
+        }, (error) => { renderAdvDedLists(); refreshRecModal(); toast(error.message || "Advance delete nahi hua", "bad"); return false; });
+      }, (error) => toast(error.message || "Record save nahi hua", "bad"));
     }
     case "addDed": {
-      const rec = currentModalRec(); if (!rec) return;
-      commitModal();
-      rec.deductions.push({ id: uid(), label: "", amount: 0 });
-      Store.persistRecord(rec); renderAdvDedLists(); refreshRecModal();
-      const rows = $$("#dedList .ded-row"); const last = rows[rows.length - 1];
-      if (last) { const n = $(".d-label", last); if (n) n.focus(); }
-      break;
+      const modalState = UI.openRec; if (!currentModalRec()) return;
+      return handleMaybeAsync(commitModal(), (committed) => {
+        if (!committed || UI.openRec !== modalState) return false;
+        const rec = currentModalRec(); if (!rec) return false;
+        rec.deductions.push({ id: uid(), label: "", amount: 0 });
+        return handleMaybeAsync(Store.persistRecord(rec), (saved) => {
+          renderAdvDedLists(); refreshRecModal(); if (!saved) return false;
+          const rows = $$("#dedList .ded-row"), last = rows[rows.length - 1];
+          if (last) { const n = $(".d-label", last); if (n) n.focus(); }
+          return true;
+        }, (error) => { renderAdvDedLists(); refreshRecModal(); toast(error.message || "Deduction row save nahi hui", "bad"); return false; });
+      }, (error) => toast(error.message || "Record save nahi hua", "bad"));
     }
     case "delDed": {
-      const rec = currentModalRec(); if (!rec) return;
-      commitModal();
-      rec.deductions = rec.deductions.filter((d) => d.id !== btn.dataset.id);
-      Store.persistRecord(rec); renderAdvDedLists(); refreshRecModal(); break;
+      const modalState = UI.openRec, childId = btn.dataset.id; if (!currentModalRec()) return;
+      return handleMaybeAsync(commitModal(), (committed) => {
+        if (!committed || UI.openRec !== modalState) return false;
+        const rec = currentModalRec(); if (!rec) return false;
+        rec.deductions = rec.deductions.filter((d) => d.id !== childId);
+        return handleMaybeAsync(Store.persistRecord(rec, { checkpoint: true }), (saved) => {
+          renderAdvDedLists(); refreshRecModal(); return saved;
+        }, (error) => { renderAdvDedLists(); refreshRecModal(); toast(error.message || "Deduction delete nahi hui", "bad"); return false; });
+      }, (error) => toast(error.message || "Record save nahi hua", "bad"));
     }
     case "fillFull": {
       const rec = currentModalRec(); if (!rec) return;
@@ -11039,11 +11341,27 @@ document.addEventListener("click", (e) => {
       confirmDialog("Delete record?", "Delete the " + monthLabel(UI.openRec.y, UI.openRec.m) + " hisaab for this employee?", "Delete", () => {
         const st = UI.openRec;
         Store.data.records = Store.data.records.filter((r) => !(r.workerId === st.wid && r.year === st.y && r.month === st.m));
-        if (!Store.saveChange()) { render(); return; } closeModal(); render(); toast("Record deleted");
+        return handleMaybeAsync(Store.saveChange(), (saved) => {
+          if (!saved) { render(); return; } closeModal(); render(); toast("Record deleted");
+        }, (error) => toast(error.message || "Record delete save nahi hua", "bad"));
       }, true); break;
-    case "saveRecClose": if (!commitModal()) break; closeModal(); render(); toast("Is device par saved", "ok"); break;
-    case "printRecModal": { const st = UI.openRec; commitModal(); printStatement(st.wid, st.y, st.m); break; }
-    case "pdfRecModal": { const st = UI.openRec; commitModal(); downloadStatementPdf(st.wid, st.y, st.m); break; }
+    case "saveRecClose": {
+      const modalState = UI.openRec;
+      handleMaybeAsync(commitModal(), (saved) => {
+        if (!saved || UI.openRec !== modalState) return;
+        closeModal(); render(); toast("Is device par saved", "ok");
+      }, (error) => toast(error.message || "Record save nahi hua", "bad")); break;
+    }
+    case "printRecModal": {
+      const st = UI.openRec;
+      handleMaybeAsync(commitModal(), (saved) => { if (saved && st) printStatement(st.wid, st.y, st.m); },
+        (error) => toast(error.message || "Record save nahi hua", "bad")); break;
+    }
+    case "pdfRecModal": {
+      const st = UI.openRec;
+      handleMaybeAsync(commitModal(), (saved) => { if (saved && st) downloadStatementPdf(st.wid, st.y, st.m); },
+        (error) => toast(error.message || "Record save nahi hua", "bad")); break;
+    }
     case "companyLogoChoose": { const input=document.getElementById("companyLogoFile");if(input)input.click();break; }
     case "companyLogoRemove": companyLogoRemove();break;
     case "companyLogoCancel": companyLogoCancel();break;
@@ -11054,16 +11372,23 @@ document.addEventListener("click", (e) => {
       s.phone = $("#sPhone").value.trim();
       s.address = $("#sAddress").value.trim();
       s.statementNote = $("#sNote").value;
-      if (!Store.saveChange()) { render(); return; } render(); toast("Settings saved", "ok"); break;
+      handleMaybeAsync(Store.saveChange(), (saved) => {
+        if (!saved) { render(); return; } render(); toast("Settings saved", "ok");
+      }, (error) => toast(error.message || "Settings save nahi hui", "bad")); break;
     }
-    case "keepDemo": Store.data.settings.demo = false; if (!Store.saveChange()) { render(); return; } render(); break;
+    case "keepDemo":
+      Store.data.settings.demo = false;
+      handleMaybeAsync(Store.saveChange(), (saved) => { if (!saved) { render(); return; } render(); }, (error) => toast(error.message || "Save nahi hua", "bad"));
+      break;
     case "clearDemo":
       confirmDialog("Start fresh?", "Erase the demo employees and records so you can add your own. <b>Your shop details in Settings are kept.</b>" +
         (ct().demo ? " Demo canteen entries bhi hat jayengi." : " <b>Aapki canteen entries safe rahengi.</b>"), "Start fresh", () => {
         const keep = { ...Store.data.settings, demo: false };
         const keepCt = ct().demo ? blankCanteen() : ct();
         Store.data = { settings: keep, workers: [], records: [], canteen: keepCt, attendance: Store.data.attendance };
-        if (!Store.saveChange()) { render(); return; } render(); toast("Demo data cleared — add your first employee", "ok");
+        return handleMaybeAsync(Store.saveChange(), (saved) => {
+          if (!saved) { render(); return; } render(); toast("Demo data cleared — add your first employee", "ok");
+        }, (error) => toast(error.message || "Start fresh save nahi hua", "bad"));
       }, true); break;
     /* ------------------------- CANTEEN MODULE ------------------------- */
     case "gotoCanteen": ctUI().tab = ctUI().tab || "day"; go("canteen"); break;
@@ -11205,7 +11530,7 @@ document.addEventListener("click", (e) => {
     case "ctShareDay": ctShareDay(); break;
     case "ctShareMonth": ctShareMonth(); break;
     case "ctTplPick": ctTplPick(); break;
-    case "ctTplSet": if (ctSetTpl(btn.dataset.id)) ctTplPick(); break;
+    case "ctTplSet": handleMaybeAsync(ctSetTpl(btn.dataset.id), (saved) => { if (saved) ctTplPick(); }); break;
     case "ctSharePdfDay": ctReportOpen("day", "share"); break;
     case "ctSharePdfMonth": ctReportOpen("month", "share"); break;
     case "ctRestore": ctRestoreLog(btn.dataset.log); break;
@@ -11232,11 +11557,12 @@ document.addEventListener("click", (e) => {
       Cloud.syncNow().then((ok) => { toast(ok ? "Cloud sync confirm ho gaya ✔" : "Sync confirm nahi hua — local data safe; status check karein", ok ? "ok" : "bad"); render(); });
       break;
     case "retrySave":
-      if (Store.save()) {
+      handleMaybeAsync(Store.saveWithRecovery(), (saved) => {
+        if (!saved) return;
         if (Cloud.user) Cloud.syncNow();
         else Cloud.setStatus(Cloud.configured() ? "loggedout" : "local");
         toast("Is device par save confirm hua", "ok");
-      }
+      }, (error) => toast(error.message || "Save retry nahi hua", "bad"));
       break;
     case "cloudResolve": askWhichData(); break;
     case "useCloud": Cloud.resolve("remote"); break;
@@ -11247,20 +11573,38 @@ document.addEventListener("click", (e) => {
     case "shareBackup": shareBackup(); break;
     case "exportData": exportData(); break;
     case "importData": importData(); break;
-    case "loadSample":
-      if (Cloud.scope) { toast("Account ke real data par demo load nahi kar sakte. Pehle JSON backup lein.", "bad"); break; }
+    case "loadSample": {
+      const context = stkContext();
+      if (context.scope) { toast("Account ke real data par demo load nahi kar sakte. Pehle JSON backup lein.", "bad"); break; }
       confirmDialog("Load sample data?", "Current employees, salary records aur canteen data demo se replace honge. Manager attendance aur Stock Management safe rahenge. Pehle JSON backup lein.", "Load sample", () => {
-        const previous = Store.data; Store.data = stkPreserve(previous, { ...sampleData(), attendance: previous.attendance });
-        if (!Store.save(false, { checkpoint: true })) { Store.data = previous; return; }
-        render(); toast("Sample data loaded", "ok");
+        try { stkCheck(context); } catch (error) { toast(error.message, "bad"); return; }
+        const previous = Store.data, savedRef = Store.lastSaved;
+        Store.data = stkPreserve(previous, { ...sampleData(), attendance: previous.attendance });
+        const candidate = Store.data, attemptedRaw = JSON.stringify(candidate), restore = () => {
+          if (Store.data === candidate && Store.lastSaved === savedRef && JSON.stringify(Store.data) === attemptedRaw) Store.data = previous;
+        };
+        try {
+          return handleMaybeAsync(Store.saveWithRecovery(false, { checkpoint: true }), (saved) => {
+            if (!saved) { restore(); return; }
+            render(); toast("Sample data loaded", "ok");
+          }, (error) => { restore(); toast(error.message || "Sample data save nahi hua", "bad"); });
+        } catch (error) { restore(); toast(error.message || "Sample data save nahi hua", "bad"); }
       }, true); break;
+    }
     case "wipeData": {
       const context = stkContext();
       confirmDialog("Erase all data?", "Ye <b>saare employees, salary records, canteen, manager attendance aur Stock Management (photos / audit samet)</b> erase karega. Cloud login on hai to doosre devices par bhi deletion sync hogi. Pehle JSON backup lein.", "Erase everything", () => {
         try { stkCheck(context); } catch (e) { toast(e.message, "bad"); return; }
-        const previous = Store.data; Store.data = stkPreserve(previous, blankData(), true);
-        if (!Store.save(false, { checkpoint: true })) { Store.data = previous; return; }
-        stkResetSession(); render(); toast("Data cleared — safety copy available; cloud status check karein");
+        const previous = Store.data, savedRef = Store.lastSaved; Store.data = stkPreserve(previous, blankData(), true);
+        const candidate = Store.data, attemptedRaw = JSON.stringify(candidate), restore = () => {
+          if (Store.data === candidate && Store.lastSaved === savedRef && JSON.stringify(Store.data) === attemptedRaw) Store.data = previous;
+        };
+        try {
+          return handleMaybeAsync(Store.saveWithRecovery(false, { checkpoint: true }), (saved) => {
+            if (!saved) { restore(); return; }
+            stkResetSession(); render(); toast("Data cleared — safety copy available; cloud status check karein");
+          }, (error) => { restore(); toast(error.message || "Data erase nahi hua", "bad"); });
+        } catch (error) { restore(); toast(error.message || "Data erase nahi hua", "bad"); }
       }, true); break;
     }
   }
@@ -11303,9 +11647,10 @@ document.addEventListener("input", (e) => {
       if (f === "presentDays") rec.absentDays = Math.max(0, wd - v);
       else rec.presentDays = Math.max(0, wd - v);
     }
-    Store.persistRecord(rec);
-    patchRow(wid2);
-    patchAllTotals();
+    handleMaybeAsync(Store.persistRecord(rec), (saved) => {
+      if (saved) { patchRow(wid2); patchAllTotals(); }
+      else render();
+    }, (error) => { render(); toast(error.message || "Record save nahi hua", "bad"); });
   }
   /* modal advance/deduction amount edits */
   if (e.target.closest && e.target.closest("#advList, #dedList")) {
@@ -11520,15 +11865,23 @@ function stkAudit(s, entity, before, after, action, reason) {
     actor: Cloud.user?.email || "This device", reason: reason || "", before: before ? syncClone(before) : null, after: after ? syncClone(after) : null });
 }
 function stkAtomic(fn, context, checkpoint) {
-  stkCheck(context || stkContext());
+  const currentContext = context || stkContext(); stkCheck(currentContext);
   const before = syncClone(Store.data), next = syncClone(stkData()), scope = (Cloud.scope || "local") + "|" + isoDate(new Date());
   const value = fn(next); stkValidate(next);
-  if ((checkpoint || stkBackupScope !== scope) && !Recovery.capture(before, "Stock Management — change se pehle")) throw new Error("Stock safety copy save nahi hui. Pehle JSON backup / browser storage check karein.");
-  try {
-    Store.data.settings.stockInventory = next;
-    if (!Store.save(false, { checkpoint: !!checkpoint })) throw new Error(Cloud.lastError || "Stock save NAHIN hua — purana data safe hai.");
+  Store.data.settings.stockInventory = next;
+  const attemptedRef = Store.data, attemptedRaw = JSON.stringify(Store.data), savedRef = Store.lastSaved;
+  const rollback = () => {
+    if (Store.data === attemptedRef && Store.lastSaved === savedRef && JSON.stringify(Store.data) === attemptedRaw) Store.data = before;
+  };
+  const finish = (saved) => {
+    if (!saved) { rollback(); throw new Error(Cloud.lastError || "Stock save NAHIN hua — purana data safe hai."); }
     stkBackupScope = scope; return value;
-  } catch (error) { Store.data = before; throw error; }
+  };
+  const fail = (error) => { rollback(); throw error; };
+  try {
+    const save = Store.saveWithRecovery(false, { checkpoint: !!checkpoint || stkBackupScope !== scope });
+    return save && typeof save.then === "function" ? save.then(finish, fail) : finish(save);
+  } catch (error) { return fail(error); }
 }
 function stkPhotoPut(s, url) {
   if (!url) return "";
@@ -11818,9 +12171,13 @@ async function stkPickPhoto(input) {
 function stkSubmitProduct() {
   const e = stkEditor; if (!e || e.kind !== 'product' || e.busy) return;
   try {
-    const p = stkSaveProduct({ id: e.id || undefined, name: $("#stkPName").value, unit: $("#stkPUnit").value, minQty: $("#stkPMin").value, photo: e.photo, note: $("#stkPNote").value, openingQty: $("#stkPOpening")?.value, date: $("#stkPDate")?.value }, e.context);
-    closeModal(); render(); toast(p.name + ' saved · live stock updated', 'ok');
-  } catch (error) { stkFormError(error); }
+    const result = stkSaveProduct({ id: e.id || undefined, name: $("#stkPName").value, unit: $("#stkPUnit").value, minQty: $("#stkPMin").value, photo: e.photo, note: $("#stkPNote").value, openingQty: $("#stkPOpening")?.value, date: $("#stkPDate")?.value }, e.context);
+    if (result && typeof result.then === "function") { e.busy = true; stkPhotoDraft(e); }
+    handleMaybeAsync(result, (product) => {
+      if (stkEditor !== e) return;
+      closeModal(); render(); toast(product.name + ' saved · live stock updated', 'ok');
+    }, (error) => { if (stkEditor === e) { e.busy = false; stkPhotoDraft(e); stkFormError(error); } else toast(error.message, 'bad'); });
+  } catch (error) { e.busy = false; stkPhotoDraft(e); stkFormError(error); }
 }
 function stkMovementFields() {
   const type = $("#stkRType")?.value; if (!type) return;
@@ -11846,13 +12203,20 @@ function stkOpenMovement(type, productId, id) {
   stkEditor = editor; stkMovementFields();
 }
 function stkSubmitMovement() {
-  const e = stkEditor; if (!e || e.kind !== 'movement') return;
+  const e = stkEditor; if (!e || e.kind !== 'movement' || e.busy) return;
   try {
     const type = $("#stkRType").value, value = id => $("#" + id).value;
-    stkSaveMovement({ id: e.id || undefined, productId: value('stkRProduct'), type, qty: value('stkRQty'), date: value('stkRDate'), party: value('stkRParty'), purpose: value('stkRPurpose'), note: value('stkRNote'),
+    const result = stkSaveMovement({ id: e.id || undefined, productId: value('stkRProduct'), type, qty: value('stkRQty'), date: value('stkRDate'), party: value('stkRParty'), purpose: value('stkRPurpose'), note: value('stkRNote'),
       salesperson: type === 'sale' ? value('stkRSalesperson') : '', deliveryName: type === 'sale' ? value('stkRDeliveryName') : '', deliveryPhone: type === 'sale' ? value('stkRDeliveryPhone') : '', deliveryDetails: type === 'sale' ? value('stkRDeliveryDetails') : '' }, e.context);
-    closeModal(); render(); toast('Stock entry saved · live stock updated · audit retained', 'ok');
-  } catch (error) { stkFormError(error); }
+    if (result && typeof result.then === "function") { e.busy = true; const submit = $("#stkMovementForm button[type=submit]"); if (submit) submit.disabled = true; }
+    handleMaybeAsync(result, () => {
+      if (stkEditor !== e) return;
+      closeModal(); render(); toast('Stock entry saved · live stock updated · audit retained', 'ok');
+    }, (error) => {
+      if (stkEditor === e) { e.busy = false; const submit = $("#stkMovementForm button[type=submit]"); if (submit) submit.disabled = false; stkFormError(error); }
+      else toast(error.message, 'bad');
+    });
+  } catch (error) { e.busy = false; stkFormError(error); }
 }
 function stkConfirmDelete(kind, id) {
   const context = stkEditor?.context || stkViewContext; stkCheck(context);
@@ -11862,8 +12226,13 @@ function stkConfirmDelete(kind, id) {
   if (kind === 'product') ssaProtectProductDelete(id);
   const count = kind === 'product' ? stkData().transactions.filter(t => t.productId === id).length : 1;
   confirmDialog(kind === 'product' ? 'Delete product and its stock entries?' : 'Delete stock entry?', '<b>' + esc(p.name || p.productName) + '</b><p>' + (kind === 'product' ? count + ' Stock In / Out / Sale entries bhi remove hongi.' : 'Available stock aur subsequent balances dobara calculate honge. Stock negative hua to deletion refuse hogi.') + '</p><p>Before / after audit aur existing photo history retained rahegi. Safety copy bhi save hogi.</p>', 'Delete & recalculate', () => {
-    try { if (kind === 'product') stkDeleteProduct(id, context); else stkDeleteMovement(id, context); if (stkUI().product === id) stkUI().product = 'all'; render(); toast('Deleted · stock recalculated · audit retained', 'ok'); }
-    catch (error) { openModal('<div class="modal stk-dialog"><div class="modal-h"><div><h3>Stock delete nahi hua</h3><p>Purani entry aur availability safe hain.</p></div><button class="x" data-act="closeModal">✕</button></div><div class="modal-b"><div class="banner warn" role="alert">' + esc(error.message) + '</div></div><div class="modal-f"><button class="btn primary" data-act="closeModal">History check karein</button></div></div>'); toast(error.message, 'bad'); }
+    const failed = (error) => {
+      openModal('<div class="modal stk-dialog"><div class="modal-h"><div><h3>Stock delete nahi hua</h3><p>Purani entry aur availability safe hain.</p></div><button class="x" data-act="closeModal">✕</button></div><div class="modal-b"><div class="banner warn" role="alert">' + esc(error.message) + '</div></div><div class="modal-f"><button class="btn primary" data-act="closeModal">History check karein</button></div></div>'); toast(error.message, 'bad');
+    };
+    try {
+      const result = kind === 'product' ? stkDeleteProduct(id, context) : stkDeleteMovement(id, context);
+      return handleMaybeAsync(result, () => { if (stkUI().product === id) stkUI().product = 'all'; render(); toast('Deleted · stock recalculated · audit retained', 'ok'); }, failed);
+    } catch (error) { failed(error); }
   }, true);
 }
 function stkNavBadge() {
@@ -12033,8 +12402,11 @@ function stkiSubmit() {
     if (e.busy || !e.rows || !$('#stkiReviewed').checked) throw new Error('File preview, date aur review confirmation zaroori hain.');
     e.busy = true; $('#stkiSave').disabled = true;
     const result = stkiApply(e.rows, $('#stkiDate').value, e.context, e.filename);
-    closeModal(); Object.assign(stkUI(),{tab:'products',q:'',product:'all',low:false,page:0}); render();
-    toast(result.imported + ' products / ' + result.entries + ' opening entries imported; ' + result.skipped + ' existing skipped', 'ok');
+    handleMaybeAsync(result, (saved) => {
+      if (!stkiCurrent(e)) return;
+      closeModal(); Object.assign(stkUI(),{tab:'products',q:'',product:'all',low:false,page:0}); render();
+      toast(saved.imported + ' products / ' + saved.entries + ' opening entries imported; ' + saved.skipped + ' existing skipped', 'ok');
+    }, (error) => { if (stkiCurrent(e)) { e.busy = false; $('#stkiSave').disabled = false; stkiMessage(error.message); $('#stkiError').focus(); } else toast(error.message, 'bad'); });
   } catch (error) { if (stkiCurrent(e)) { e.busy = false; $('#stkiSave').disabled = false; stkiMessage(error.message); $('#stkiError').focus(); } }
 }
 document.addEventListener('click', event => {
@@ -12147,8 +12519,11 @@ function stklSave() {
   try {
     e.busy = true; $('#stklSave').disabled = true;
     const result = stkiApply(e.rows, $('#stklDate').value, e.context, 'Private opening-stock link');
-    closeModal(); Object.assign(stkUI(), {tab:'products',q:'',product:'all',low:false,page:0}); go('stock');
-    toast(result.imported + ' products / ' + result.entries + ' opening entries added; ' + result.skipped + ' existing skipped', 'ok');
+    handleMaybeAsync(result, (saved) => {
+      if (!stklCurrent(e)) return;
+      closeModal(); Object.assign(stkUI(), {tab:'products',q:'',product:'all',low:false,page:0}); go('stock');
+      toast(saved.imported + ' products / ' + saved.entries + ' opening entries added; ' + saved.skipped + ' existing skipped', 'ok');
+    }, (error) => { if (stklCurrent(e)) { e.busy = false; stklRefresh(); stklMessage(error.message); $('#stklError').focus(); } else toast(error.message, 'bad'); });
   } catch (error) { if (stklCurrent(e)) { e.busy = false; stklRefresh(); stklMessage(error.message); $('#stklError').focus(); } }
 }
 document.addEventListener('click', event => { if (event.target.closest('[data-stkl="save"]')) { event.preventDefault(); stklSave(); } });
@@ -13211,7 +13586,8 @@ function stcOpen(entryId, mode='edit') {
   stcEditor={element:$('#stcDialog'),context:stkContext(),group,mode,members:[],fields:new Set()};if(!remove)stcMembers(stcEditor);
 }
 function stcSubmit() {
-  const e=stcEditor;if(!stcCurrent(e)||!$('#stcReviewed').checked||$('#stcName')?.value.trim())return;
+  const e=stcEditor;if(!stcCurrent(e)||e.busy||!$('#stcReviewed').checked||$('#stcName')?.value.trim())return;
+  const failed=error=>{if(stcCurrent(e)){e.busy=false;stcInvalidate(e);$('#stcError').textContent=error.message;$('#stcError').focus();}else toast(error.message,'bad');};
   try {
     stkCheck(e.context);let result;
     if(e.mode==='delete')result=stcDelete(e.group.entryId,e.context);
@@ -13220,8 +13596,9 @@ function stcSubmit() {
       ['party','salesperson','deliveryName','deliveryPhone','purpose'].forEach(key=>{if(e.fields.has(key)&&$('#stc_'+key))changes[key]=$('#stc_'+key).value;});
       result=stcEdit(e.group.entryId,changes,e.context);
     }
-    closeModal();render();toast(e.mode==='delete'?'Poora combo deleted · audit retained':result.changed?'1 combo updated · stock recalculated':'Koi change nahi · combo unchanged','ok');
-  } catch(error){if(stcCurrent(e)){stcInvalidate(e);$('#stcError').textContent=error.message;$('#stcError').focus();}}
+    if(result&&typeof result.then==='function'){e.busy=true;$('#stcCommit').disabled=true;}
+    handleMaybeAsync(result, value=>{if(!stcCurrent(e))return;closeModal();render();toast(e.mode==='delete'?'Poora combo deleted · audit retained':value.changed?'1 combo updated · stock recalculated':'Koi change nahi · combo unchanged','ok');},failed);
+  } catch(error){failed(error);}
 }
 function steReport(options={},data) {
   const report=stcLegacyReport(options,data);
@@ -14654,7 +15031,13 @@ document.addEventListener('click',event=>{
     if(action==='commit'){
       const quote=ssaQuote(e);if(!quote.valid)throw new Error(quote.errors.concat([...quote.issues.values()]).join('\n'));
       e.busy=true;ssaUpdate();const result=ssaSave(ssaDraftPayload(e),e.context);
-      e.busy=false;e.receipt=result;e.context=stkContext();e.error='';render();toast(e.draft.edit?'Sale updated · stock / pricing recalculated':'Sale saved · all products / prices / discounts retained','ok');
+      handleMaybeAsync(result,saved=>{
+        if(!ssaCurrent(e))return;
+        e.busy=false;e.receipt=saved;e.context=stkContext();e.error='';render();toast(e.draft.edit?'Sale updated · stock / pricing recalculated':'Sale saved · all products / prices / discounts retained','ok');
+      },error=>{
+        if(ssaCurrent(e)&&!e.receipt){e.busy=false;e.error=error.message;ssaUpdate();$('#ssaError')?.focus();}
+        else toast(error.message,'bad');
+      });
     }
   }catch(error){if(ssaCurrent(ssaState)&&!ssaState.receipt){ssaState.busy=false;ssaState.error=error.message;ssaUpdate();$('#ssaError')?.focus();}else toast(error.message,'bad');}
 });
