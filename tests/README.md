@@ -1,7 +1,7 @@
 # Hisaab Pro — tests (developer only)
 
 Ye folder **app ke liye zaroori nahi**. `hisaab_v3.html` / versioned HTML file akeli chalti hai —
-kisi install ki zaroorat nahi. v3.50 Drive mirror ka OAuth/Google Drive production upload test nahi hua; v3.51 ka simple Share / save backup user-started JSON snapshot hai, automatic Drive sync nahi. v3.52–v3.53 animation builds archives me pinned hain. Current v3.54 adds a local IndexedDB safety-copy fallback for destructive/checkpointed saves after local recovery storage fails; it keeps canonical writes gated on a confirmed copy. `npm test` runs immutable v3.49 regressions, archived v3.50–v3.53 suites, and the focused v3.54 recovery harness.
+kisi install ki zaroorat nahi. v3.50 Drive mirror ka OAuth/Google Drive production upload test nahi hua; v3.51 ka simple Share / save backup user-started JSON snapshot hai, automatic Drive sync nahi. v3.52–v3.53 animation builds aur v3.54 recovery archive pinned hain. Current v3.55 adds theme-aware, CSS-only glass styling to the existing bars, buttons, segmented controls and menus; it preserves layout and actions. `npm test` runs immutable v3.49 regressions, archived v3.50–v3.54 suites, and the focused v3.55 glass-style harness.
 Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`](../CANTEEN-REPORTS.md) · [`ATTENDANCE.md`](../ATTENDANCE.md) · [`GOOGLE-DRIVE-MIRROR.md`](../GOOGLE-DRIVE-MIRROR.md).
 
 ## Chalane ka tarika
@@ -9,11 +9,12 @@ Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`
 ```bash
 cd tests
 npm ci               # lockfile se jsdom + fake-indexeddb install hote hain
-npm test             # v3.49 regressions + archived v3.50–v3.53 suites + current v3.54 recovery suite
+npm test             # v3.49 regressions + archived v3.50–v3.54 suites + current v3.55 glass-style suite
 npm run test:drive-mirror # sirf v3.50 crypto/origin/browser coordinator suite
 npm run test:share-backup # sirf v3.51 share-sheet/download fallback suite
 npm run test:ui-animations # sirf archived v3.53 stronger-motion suite
-npm run test:storage-recovery:v3.54 # current local destructive-save fallback, rollback and nested-row checks
+npm run test:storage-recovery:v3.54 # archived local destructive-save fallback, rollback and nested-row checks
+npm run test:glass-controls:v3.55 # current theme-aware CSS-only glass surfaces and layout-preservation checks
 npm run test:ui-animations:v3.52 # sirf archived v3.52 first-motion build
 HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.49.html)" npm test # explicit historical regression baseline
 node canteen.test.js ../Hisaab-Pro-v3.49.html   # kisi aur file par chalana ho
@@ -211,11 +212,18 @@ python3 tests/stock-combo-pdfs.py .cache/stock-combo-native .cache/stock-easy-na
   --version 3.48 --render .cache/stock-pdf-inspection
 ```
 
-### Current v3.54 evidence
+### Current v3.55 evidence
 
-**Offline `npm test` PASS: all 31 suites**. The 26 historical feature suites stay pinned to immutable v3.49; Drive, backup and animation checks use their v3.50–v3.53 archives; the nine-check recovery harness validates generated v3.54. The recovery tests inject localStorage quota failures and use fake IndexedDB/jsdom; there are no live Supabase or Google Drive calls.
+**Offline `npm test` PASS: all 32 suites**. The 26 historical feature suites stay pinned to immutable v3.49; Drive, backup, animation and recovery checks use archived v3.50–v3.54 releases; the four-check glass-style harness validates generated v3.55. The glass harness verifies byte-exact reversibility to v3.54, that app scripts/markup/layout remain unchanged, broad theme-aware selectors and blur fallbacks, and normal app boot with existing Settings actions.
 
-- Deterministic build from immutable v3.53 (`Hisaab-Pro-v3.53.html`, SHA256 `a6fbd517992fcf4186b29c8b5e13c722247809c189230b28e4deaf062903334f`): v3.54 is **1,582,870 bytes**, SHA256 **`f3526514588bc7b1693346d3c2f91d9226e91b3e3043876fb863faaa328329d1`**. `scripts/build-storage-recovery-v3.54.py --check` confirms that the generated release and canonical app byte-match the immutable baseline plus `scripts/storage-recovery-v3.54.patch`.
+- Deterministic build from immutable v3.54 (`Hisaab-Pro-v3.54.html`, SHA256 `f3526514588bc7b1693346d3c2f91d9226e91b3e3043876fb863faaa328329d1`): v3.55 is **1,592,087 bytes**, SHA256 **`e920a9a0d9c14391eb65162adeaa4f00c9d08727be916554e0b87b131c1eb9ec`**. `scripts/build-glass-controls-v3.55.py --check` confirms that release archive and canonical app byte-match the immutable baseline plus the additive CSS-only glass block.
+- The theme-aware glass styling covers the desktop/mobile app bars, card and dialog header/footer bars, standard and semantic buttons, icon buttons, navigation, month/search controls, segmented attendance modes, calendar cells, command palette, profile drawer and modal surfaces. Glass transparency falls back to opaque theme surfaces on browsers without backdrop-filter and when reduced transparency is requested. No app logic or layout dimensions changed.
+
+### Historical v3.54 evidence
+
+**Offline `npm test` PASS: all 31 suites at the v3.54 release**. The 26 historical feature suites stay pinned to immutable v3.49; Drive, backup and animation checks use their v3.50–v3.53 archives; the nine-check recovery harness validates archived v3.54. The recovery tests inject localStorage quota failures and use fake IndexedDB/jsdom; there are no live Supabase or Google Drive calls.
+
+- Deterministic build from immutable v3.53 (`Hisaab-Pro-v3.53.html`, SHA256 `a6fbd517992fcf4186b29c8b5e13c722247809c189230b28e4deaf062903334f`): v3.54 is **1,582,870 bytes**, SHA256 **`f3526514588bc7b1693346d3c2f91d9226e91b3e3043876fb863faaa328329d1`**. `scripts/build-storage-recovery-v3.54.py --check-archive` confirms the archived v3.54 release matches the immutable baseline plus `scripts/storage-recovery-v3.54.patch`; plain `--check` still verifies both archive and canonical when intentionally building v3.54.
 - The nine focused checks cover localStorage checkpoint failure followed by confirmed IndexedDB fallback before canonical write, explicit checkpoint saves, nested salary advance/deduction and Canteen item/activity-row removals detected by direct `Store.save()`, fail-closed rollback when neither backend works, and UI success feedback only after an employee delete commits.
 - Async-aware regression assertions now wait for Storage/Attendance/Stock failure operations, verifying rollback and preventing tests from leaving unhandled rejections or asserting before a fallback settles. This is synthetic browser-storage validation, not physical-device/Safari certification or access to a live account.
 

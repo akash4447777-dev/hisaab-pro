@@ -10,7 +10,6 @@ const { IDBFactory, IDBKeyRange } = require("fake-indexeddb");
 const ROOT = path.join(__dirname, "..");
 const BASE = fs.readFileSync(path.join(ROOT, "Hisaab-Pro-v3.53.html"));
 const RELEASE = fs.readFileSync(path.join(ROOT, "Hisaab-Pro-v3.54.html"), "utf8");
-const CANONICAL = fs.readFileSync(path.join(ROOT, "hisaab_v3.html"), "utf8");
 const BASE_SHA = "a6fbd517992fcf4186b29c8b5e13c722247809c189230b28e4deaf062903334f";
 const KEY = "hisaabPro.v1";
 const RECOVERY_PREFIX = "hisaabPro.recovery.v1.";
@@ -102,9 +101,8 @@ async function verifyNestedRemoval(label, prepare, remove) {
 
   await test("v3.54 is a deterministic release from the immutable v3.53 baseline", () => {
     assert.equal(crypto.createHash("sha256").update(BASE).digest("hex"), BASE_SHA);
-    assert.equal(RELEASE, CANONICAL, "release archive and canonical app are byte-identical");
     assert.match(RELEASE, /const APP_VERSION = "3\.54";/);
-    const result = spawnSync("python3", [path.join(ROOT, "scripts", "build-storage-recovery-v3.54.py"), "--check"], {
+    const result = spawnSync("python3", [path.join(ROOT, "scripts", "build-storage-recovery-v3.54.py"), "--check-archive"], {
       cwd: ROOT, encoding: "utf8"
     });
     assert.equal(result.status, 0, result.stderr || result.stdout || "release builder check failed");
