@@ -226,12 +226,16 @@ def build() -> bytes:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="verify release archive and canonical match reproducible output")
+    parser.add_argument("--check-archive", action="store_true", help="verify the immutable v3.55 archive after a newer canonical release exists")
     args = parser.parse_args()
     generated = build()
-    if args.check:
+    if args.check or args.check_archive:
         assert ARCHIVE.exists() and ARCHIVE.read_bytes() == generated, "v3.55 archive differs from reproducible build"
-        assert CANONICAL.read_bytes() == generated, "canonical app differs from reproducible v3.55 build"
-        print(f"v3.55 archive and canonical app match immutable v3.54 + glass CSS ({len(generated)} bytes, SHA256 {hashlib.sha256(generated).hexdigest()})")
+        if args.check:
+            assert CANONICAL.read_bytes() == generated, "canonical app differs from reproducible v3.55 build"
+            print(f"v3.55 archive and canonical app match immutable v3.54 + glass CSS ({len(generated)} bytes, SHA256 {hashlib.sha256(generated).hexdigest()})")
+        else:
+            print(f"v3.55 archive matches immutable v3.54 + glass CSS ({len(generated)} bytes, SHA256 {hashlib.sha256(generated).hexdigest()})")
         return
     ARCHIVE.write_bytes(generated)
     CANONICAL.write_bytes(generated)

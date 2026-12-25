@@ -1,8 +1,8 @@
 /*
  * Existing feature suites remain pinned to the immutable v3.49 release so
  * their historical assertions stay meaningful. The v3.50 Drive, v3.51
- * backup, v3.52–v3.53 animation suites and v3.54 recovery checks use immutable
- * archives; the v3.55 glass-style suite verifies the current canonical app.
+ * backup, v3.52–v3.55 archived suites and v3.54 recovery checks stay pinned;
+ * the v3.56 glass-refinement suite verifies the current canonical app.
  * Set HISAAB_HTML to select another historical release for legacy suites.
  */
 const { spawnSync } = require("node:child_process");
@@ -66,9 +66,16 @@ const recoveryV354 = spawnSync(process.execPath, [path.join(__dirname, "storage-
 if (recoveryV354.error) throw recoveryV354.error;
 if (recoveryV354.status !== 0) process.exit(recoveryV354.status === null ? 1 : recoveryV354.status);
 
-console.log("\n▶ glass-controls-v3.55.test.js (generated v3.55 release)");
+console.log("\n▶ glass-controls-v3.55.test.js (immutable v3.55 archive)");
 const glassV355 = spawnSync(process.execPath, [path.join(__dirname, "glass-controls-v3.55.test.js")], {
   cwd: __dirname, stdio: "inherit"
 });
 if (glassV355.error) throw glassV355.error;
-process.exitCode = glassV355.status === 0 ? 0 : glassV355.status === null ? 1 : glassV355.status;
+if (glassV355.status !== 0) process.exit(glassV355.status === null ? 1 : glassV355.status);
+
+console.log("\n▶ glass-refinement-v3.56.test.js (generated v3.56 release)");
+const glassV356 = spawnSync(process.execPath, [path.join(__dirname, "glass-refinement-v3.56.test.js")], {
+  cwd: __dirname, stdio: "inherit"
+});
+if (glassV356.error) throw glassV356.error;
+process.exitCode = glassV356.status === 0 ? 0 : glassV356.status === null ? 1 : glassV356.status;
