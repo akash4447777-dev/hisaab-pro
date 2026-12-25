@@ -1,7 +1,7 @@
 # Hisaab Pro — tests (developer only)
 
 Ye folder **app ke liye zaroori nahi**. `hisaab_v3.html` / versioned HTML file akeli chalti hai —
-kisi install ki zaroorat nahi. v3.50 Drive mirror ka OAuth/Google Drive production upload test nahi hua; v3.51 ka simple Share / save backup user-started JSON snapshot hai, automatic Drive sync nahi. v3.52–v3.53 animation builds aur v3.54–v3.55 archives pinned hain. Current v3.56 refines the glass treatment into a clearer frosted material on existing bars, buttons and menus, while restoring passive cards to their original crisp surfaces. Layout and actions stay unchanged. `npm test` runs immutable v3.49 regressions, archived v3.50–v3.55 suites, and the focused v3.56 glass-refinement harness.
+kisi install ki zaroorat nahi. v3.50 Drive mirror ka OAuth/Google Drive production upload test nahi hua; v3.51 ka simple Share / save backup user-started JSON snapshot hai, automatic Drive sync nahi. v3.52–v3.53 animation builds aur v3.54–v3.56 archives pinned hain. Current v3.57 applies the supplied Liquid Glass material to existing bars, controls and menus, with a shared, bounded Chromium edge-refraction path and CSS-only fallback elsewhere. It preserves layout, dimensions, actions and the reduced-transparency fallback; passive cards stay crisp. `npm test` runs immutable v3.49 regressions, archived v3.50–v3.56 suites, and the focused v3.57 harness.
 Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`](../CANTEEN-REPORTS.md) · [`ATTENDANCE.md`](../ATTENDANCE.md) · [`GOOGLE-DRIVE-MIRROR.md`](../GOOGLE-DRIVE-MIRROR.md).
 
 ## Chalane ka tarika
@@ -9,13 +9,14 @@ Guides: [`STOCK-MANAGEMENT.md`](../STOCK-MANAGEMENT.md) · [`CANTEEN-REPORTS.md`
 ```bash
 cd tests
 npm ci               # lockfile se jsdom + fake-indexeddb install hote hain
-npm test             # v3.49 regressions + archived v3.50–v3.55 suites + current v3.56 glass refinement
+npm test             # v3.49 regressions + archived v3.50–v3.56 suites + current v3.57 Liquid Glass
 npm run test:drive-mirror # sirf v3.50 crypto/origin/browser coordinator suite
 npm run test:share-backup # sirf v3.51 share-sheet/download fallback suite
 npm run test:ui-animations # sirf archived v3.53 stronger-motion suite
 npm run test:storage-recovery:v3.54 # archived local destructive-save fallback, rollback and nested-row checks
 npm run test:glass-controls:v3.55 # archived first-pass glass-controls compatibility checks
-npm run test:glass-refinement:v3.56 # current frosted material, passive-surface reset and layout checks
+npm run test:glass-refinement:v3.56 # archived frosted-material and layout checks
+npm run test:liquid-glass:v3.57 # current Liquid Glass values, refraction cache, fallback and app boot
 npm run test:ui-animations:v3.52 # sirf archived v3.52 first-motion build
 HISAAB_HTML="$(realpath ../Hisaab-Pro-v3.49.html)" npm test # explicit historical regression baseline
 node canteen.test.js ../Hisaab-Pro-v3.49.html   # kisi aur file par chalana ho
@@ -56,7 +57,7 @@ node attendance.test.js --artifacts ../.cache/attendance-qa # real fixture PDF +
 node pdf.test.js --artifacts ../.cache/pdf-qa # optional local sample PDFs
 ```
 
-Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. Runner legacy regressions ko exact immutable v3.49 par, v3.50 Drive / v3.51 backup / v3.52–v3.53 motion tests ko unke archives par, aur v3.54 storage fallback tests ko generated release + canonical app par chalata hai. v3.50 me Google OAuth / live Drive writes test nahi hote; v3.51 sharing destinations mocked hain. v3.53 changes only CSS and the version constant; no layout geometry, DOM, event handling or action logic is changed.
+Har suite ka PASS summary aur poore `npm test` ka exit code **0** zaroori hai. Runner legacy regressions ko exact immutable v3.49 par, v3.50 Drive / v3.51 backup / v3.52–v3.56 glass and motion suites ko unke archived releases par, aur focused v3.57 Liquid Glass harness ko canonical app par chalata hai. v3.50 me Google OAuth / live Drive writes test nahi hote; v3.51 sharing destinations mocked hain. v3.57 changes CSS plus a bounded progressive-enhancement script only: no layout geometry, app actions or business data paths change. Chromium refraction uses one shared ResizeObserver, cached per-size SVG maps (48 entries / 1.5 million cached pixels maximum), and falls back to normal CSS blur for non-Chromium, oversized controls or reduced-transparency preference.
 
 ## Kya-kya test hota hai
 
@@ -213,12 +214,18 @@ python3 tests/stock-combo-pdfs.py .cache/stock-combo-native .cache/stock-easy-na
   --version 3.48 --render .cache/stock-pdf-inspection
 ```
 
-### Current v3.56 evidence
+### Current v3.57 evidence
 
-**Offline `npm test` PASS: all 33 suites**. The 26 historical feature suites stay pinned to immutable v3.49; Drive, backup, animation, recovery and first-pass glass checks use archived v3.50–v3.55 releases; the four-check v3.56 harness validates the refinement, byte-exact rollback, script/markup/layout preservation and normal app boot.
+**Offline `npm test` PASS: all 34 suites**. The 26 historical feature suites stay pinned to immutable v3.49; Drive, backup, animation, recovery and first-pass glass checks use archived v3.50–v3.56 releases; the seven-check v3.57 harness validates the supplied CSS values, byte-exact rollback, shared/cached Chromium refraction, reduced-transparency and non-Chromium fallback, dynamic menu lifecycle, and normal app boot.
 
-- Deterministic build from immutable v3.55 (`Hisaab-Pro-v3.55.html`, SHA256 `e920a9a0d9c14391eb65162adeaa4f00c9d08727be916554e0b87b131c1eb9ec`): v3.56 is **1,602,883 bytes**, SHA256 **`e92c4c9d471c7d953535a65f537b6aaec2092fb41f82bd5be704d1d9dbbdaa3a`**. `scripts/build-glass-refinement-v3.56.py --check` confirms that the release archive and canonical app byte-match the immutable base plus the screenshot-led CSS refinement.
-- The refined material focuses stronger blur, light-catching edges and translucent capsules on bars, buttons and floating menus. Passive card headers and calendar cells return to their original crisp surfaces; light/dark themes and reduced-transparency fallbacks remain supported.
+- Deterministic build from immutable v3.56 (`Hisaab-Pro-v3.56.html`, SHA256 `e92c4c9d471c7d953535a65f537b6aaec2092fb41f82bd5be704d1d9dbbdaa3a`): v3.57 is **1,613,598 bytes**, SHA256 **`5e3f7cef12e1acc7f8b9e07b0faea0073bf0c0d795b0222ba7fba3d83d3d61e1`**. `scripts/build-liquid-glass-v3.57.py --check` confirms that the release archive and canonical app byte-match the immutable base plus the Liquid Glass refinement.
+- Material uses the reference's `rgba(255,255,255,.12)`, `blur(8px) saturate(160%)`, bright inset highlights and soft depth. Chromium uses one shared `ResizeObserver` and one SVG filter per cached dimension/radius (up to 48 maps and 1.5 million cached pixels; no individual map exceeds 650,000 pixels). Unsupported browsers, reduced-transparency preference and oversized controls stay on the CSS fallback. Dynamic controls are enhanced and safely unobserved on removal. Geometry, existing radii/borders, app actions and data paths remain unchanged; passive cards stay crisp.
+
+### Historical v3.56 evidence
+
+**Offline v3.56 glass harness: four checks pass** against the immutable archive. The `--check-archive` builder mode validates v3.56 after the canonical file advances to v3.57; its regular `--check` still validates both archive and canonical when intentionally building the historical version.
+- Deterministic build from immutable v3.55 (`Hisaab-Pro-v3.55.html`, SHA256 `e920a9a0d9c14391eb65162adeaa4f00c9d08727be916554e0b87b131c1eb9ec`): v3.56 is **1,602,883 bytes**, SHA256 **`e92c4c9d471c7d953535a65f537b6aaec2092fb41f82bd5be704d1d9dbbdaa3a`**.
+- v3.56 focused stronger blur, light-catching edges and translucent capsules on bars, buttons and floating menus. Passive card headers and calendar cells return to crisp surfaces; light/dark themes and reduced-transparency fallbacks remain supported.
 
 ### Historical v3.55 evidence
 

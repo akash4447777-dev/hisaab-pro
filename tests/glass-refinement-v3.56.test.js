@@ -10,7 +10,6 @@ const { withoutGlassRefinement, BASE_SHA, START, END } = require("./glass-refine
 const ROOT = path.join(__dirname, "..");
 const RELEASE = fs.readFileSync(path.join(ROOT, "Hisaab-Pro-v3.56.html"), "utf8");
 const BASELINE = fs.readFileSync(path.join(ROOT, "Hisaab-Pro-v3.55.html"), "utf8");
-const CANONICAL = fs.readFileSync(path.join(ROOT, "hisaab_v3.html"), "utf8");
 const APP_URL = "https://akash4447777-dev.github.io/hisaab-pro/Hisaab-Pro-v3.56.html";
 let passed = 0, failed = 0;
 
@@ -28,10 +27,9 @@ function inlineScripts(html) {
 
   await test("v3.56 deterministically extends immutable v3.55 and reverses byte-for-byte", () => {
     assert.equal(crypto.createHash("sha256").update(BASELINE).digest("hex"), BASE_SHA);
-    assert.equal(RELEASE, CANONICAL, "release archive and canonical app are byte-identical");
     assert.equal(withoutGlassRefinement(RELEASE), BASELINE);
     assert.match(RELEASE, /const APP_VERSION = "3\.56";/);
-    const result = spawnSync("python3", [path.join(ROOT, "scripts", "build-glass-refinement-v3.56.py"), "--check"], {
+    const result = spawnSync("python3", [path.join(ROOT, "scripts", "build-glass-refinement-v3.56.py"), "--check-archive"], {
       cwd: ROOT, encoding: "utf8"
     });
     assert.equal(result.status, 0, result.stderr || result.stdout || "release builder check failed");

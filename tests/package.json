@@ -1,8 +1,8 @@
 {
   "name": "hisaab-pro-tests",
-  "version": "3.56.0",
+  "version": "3.57.0",
   "private": true,
-  "description": "Hisaab offline tests: v3.49 regressions, v3.50 Drive archive, v3.51 backup, v3.52–v3.53 animation archives, v3.54 recovery fallback, v3.55–v3.56 glass controls",
+  "description": "Hisaab offline tests: v3.49 regressions, archived v3.50–v3.56 releases, v3.54 recovery fallback, and v3.57 liquid glass",
   "scripts": {
     "test": "node run-tests.js",
     "test:drive-mirror": "node drive-mirror.test.js",
@@ -12,6 +12,7 @@
     "test:storage-recovery:v3.54": "node storage-recovery-v3.54.test.js",
     "test:glass-controls:v3.55": "node glass-controls-v3.55.test.js",
     "test:glass-refinement:v3.56": "node glass-refinement-v3.56.test.js",
+    "test:liquid-glass:v3.57": "node liquid-glass-v3.57.test.js",
     "test:seasonal-animation": "node seasonal-animation.test.js",
     "test:stock": "node stock.test.js && node stock-cloud.test.js",
     "test:stock:browser": "node stock.browser.js",
